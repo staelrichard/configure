@@ -1,0 +1,55 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import ts from 'typescript'
+async function load(path){
+ const source=await readFile(path,'utf8')
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}})
+ return import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'))
+}
+test('Perfil VSOL: regras de senha e nomes; limite em bytes',async()=>{
+ const v=await load('src/utils/validation.ts')
+ assert.equal(v.suggestPppoePassword('demo.12345'),'demo.12345')
+ assert.equal(v.suggestPppoePassword('demo@12345'),'12345@demo')
+ assert.equal(v.suggestPppoePassword('manual'),'')
+ assert.deepEqual(v.wifiNames('Rede'),{five:'Rede_5G',two:'Rede_2.4G'})
+ assert.equal(v.validateVsolNames('a'.repeat(27)).length,0)
+ assert.equal(v.validateVsolNames('a'.repeat(28)).length,1)
+ assert.equal(v.validateVsolNames('é'.repeat(14)).length,1)
+})
+test('Ponte JavaScript: sem fallback web, resposta simulada e isolamento',async()=>{
+ globalThis.window={}
+ const n=await load('src/services/native.ts')
+ assert.equal(n.isNative(),false)
+ await assert.rejects(n.nativeRequest('probe','192.168.1.1'))
+ const sent=[]
+ window.ConfigureNative={onmessage:null,postMessage(raw){const r=JSON.parse(raw);sent.push(r);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'http',status:302,loginRedirect:true,body:'não propagar'})}))}}
+ assert.equal(n.isNative(),true)
+ assert.deepEqual(await n.nativeRequest('probe','192.168.1.1'),{kind:'http',status:302,loginRedirect:true})
+ assert.equal(window.ConfigureNative.onmessage,null)
+ assert.equal(sent.length,1);assert.deepEqual(Object.keys(sent[0]).sort(),['id','ip','type'])
+ delete globalThis.window
+})
+test('Pacote de assets Android: CSP e scripts existentes, sem service worker',async()=>{
+ const root='android/app/src/main/assets/'
+ const html=await readFile(root+'index.html','utf8')
+ assert.match(html,/connect-src 'none'/);assert.match(html,/frame-src 'none'/)
+ const js=html.match(/src="\.\/([^"]+\.js)"/)[1]
+ assert.ok((await readFile(root+js)).length>1000)
+ await assert.rejects(readFile(root+'sw.js'))
+})
+test('Roteiro manual: endereços separados, DHCP sem conflito, nomes previstos',async()=>{
+ const validation=await readFile('src/utils/validation.ts','utf8')
+ const vjs=ts.transpileModule(validation,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+ const vurl='data:text/javascript;base64,'+Buffer.from(vjs).toString('base64')
+ const source=(await readFile('src/adapters/vsol/2802/guide.ts','utf8')).replace("'../../../utils/validation'",JSON.stringify(vurl))
+ const gjs=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+ const {buildGuide}=await import('data:text/javascript;base64,'+Buffer.from(gjs).toString('base64'))
+ const steps=buildGuide({pppoeUser:'teste',pppoePassword:'privada1',vlan:'100',ssid:'Rede',wifiPassword:'privada2'})
+ assert.equal(steps.length,7)
+ assert.equal(steps[0].address,'factory')
+ assert.equal(steps[4].address,'configured')
+ const raw=JSON.stringify(steps)
+ assert.ok(raw.includes('Rede_5G')&&raw.includes('Rede_2.4G')&&raw.includes('192.168.200.253'))
+ assert.ok(!raw.includes('privada'))
+})
