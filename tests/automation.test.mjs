@@ -215,3 +215,16 @@ test('Displayed login challenge is filled without returning its value; hidden ch
  assert.equal(hidden.clicks(),0)
  assert.equal(hidden.run('loginFill',{...data,captchaCode:'bad!'}),'captcha')
 })
+
+test('MAXPRINT factory origin runs the same validated login form, but other hosts stay blocked',()=>{
+ const params={admin:'telecom',adminPassword:'factory-test',autoCaptcha:false}
+ const f=fixture('/boaform/admin/formLogin',loginFields,'Entrar','192.168.10.1')
+ assert.equal(f.run('loginPrepare',params),'captcha')
+ assert.equal(f.list.find(e=>e.name==='username1').value,'telecom')
+ f.list.find(e=>e.name==='verification_code').value='ABCD'
+ assert.equal(f.run('loginSend',params),'submitted')
+ assert.equal(f.clicks(),1)
+ const unknown=fixture('/boaform/admin/formLogin',loginFields,'Entrar','192.168.10.2')
+ assert.equal(unknown.run('loginPrepare',params),'origin')
+ assert.equal(unknown.clicks(),0)
+})

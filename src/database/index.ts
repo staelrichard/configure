@@ -1,15 +1,28 @@
 import type {Defaults, Equipment, RecordEntry} from '../types'
-export const initialEquipment:Equipment = {id:'vsol-2802',manufacturer:'VSOL',model:'2802',variant:'V2802DAC',ip:'192.168.1.1',adminUser:'',auth:'Login web com verificação manual',saveMethod:'Salvar como padrão (pendente de teste)',verifyMethod:'Leitura após reinício (pendente)',notes:'HW V4.2G / FW de referência V3.2.00-250212. Automação experimental no Android; validação física pendente.',adapterKey:'vsol-2802'}
+import {deviceProfiles} from '../adapters/deviceProfiles'
+export const builtInEquipment:Equipment[]=Object.entries(deviceProfiles).map(([id,p])=>({
+ id,manufacturer:p.manufacturer,model:p.model,variant:p.variant,ip:p.ip,adminUser:p.admin,adapterKey:id,
+ auth:'Login web com código de verificação',saveMethod:'Salvar como padrão (opcional)',verifyMethod:'Leitura dos parâmetros após reconexão',
+ notes:p.validated?'Modelo V2802DAC: fluxo 0.5.0 confirmado pelo técnico. HW V4.2G / FW V3.2.00-250212.':'Interface compatível informada pelo técnico; teste físico pendente.'
+}))
+export const initialEquipment=builtInEquipment[0]
+export function mergeEquipment(saved:Equipment[]):Equipment[]{
+ const items=saved.map(e=>{
+  const builtin=builtInEquipment.find(b=>b.id===e.id||(b.manufacturer.toUpperCase()===e.manufacturer.trim().toUpperCase()&&b.model.toUpperCase()===e.model.trim().toUpperCase()))
+  return builtin?{...e,...builtin,id:e.id,notes:e.notes&&!e.notes.includes('validação física pendente')?e.notes:builtin.notes,adminUser:e.adminUser||builtin.adminUser}:e
+ })
+ return [...items,...builtInEquipment.filter(b=>!items.some(e=>e.adapterKey===b.adapterKey))]
+}
 export const initialDefaults:Defaults = {vlan:'',ssidPrefix:'',theme:'dark'}
 export type Data = {equipment:Equipment[]; defaults:Defaults; history:RecordEntry[]}
-export const initialData:Data={equipment:[initialEquipment],defaults:initialDefaults,history:[]}
+export const initialData:Data={equipment:builtInEquipment,defaults:initialDefaults,history:[]}
 const DB='onu-configurator-local'
 function openDB():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>req.result.createObjectStore('local');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('Banco local ocupado'))})
 }
 export async function readData():Promise<Data>{
  const db=await openDB()
- try{return await new Promise((resolve,reject)=>{const tx=db.transaction('local','readonly');const req=tx.objectStore('local').get('data');req.onsuccess=()=>{const saved:Data|undefined=req.result; if(!saved){resolve(initialData);return}resolve({...saved,equipment:saved.equipment.map(e=>e.id==='vsol-2802'&&e.manufacturer==='VSOL'&&e.model==='2802'&&!e.variant&&!e.ip&&!e.auth&&!e.saveMethod&&!e.verifyMethod&&e.notes==='Identificação comercial inicial. Confirmar a etiqueta e a interface antes da integração.'?{...initialEquipment,adminUser:e.adminUser}:e)})};req.onerror=()=>reject(req.error)})}finally{db.close()}
+ try{return await new Promise((resolve,reject)=>{const tx=db.transaction('local','readonly');const req=tx.objectStore('local').get('data');req.onsuccess=()=>{const saved:Data|undefined=req.result; if(!saved){resolve(initialData);return}resolve({...saved,equipment:mergeEquipment(saved.equipment)})};req.onerror=()=>reject(req.error)})}finally{db.close()}
 }
 export async function writeData(value:Data):Promise<void>{
  // Only explicit non-secret domain fields are serialized; configuration inputs never enter this store.

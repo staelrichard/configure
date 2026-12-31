@@ -12,12 +12,12 @@ export function Guided({parameters,device,back,onFinish}:{parameters:Parameters;
  const [busy,setBusy]=useState(false)
  const [openError,setOpenError]=useState('')
  const item=items[index]
- const ip=item.address==='factory'?'192.168.1.1':'192.168.200.254'
+ const ip=item.address==='factory'?device.ip as '192.168.1.1'|'192.168.10.1':'192.168.200.254'
  const url='http://'+ip+item.page
  const record=(complete:boolean):RecordEntry=>({id:crypto.randomUUID(),equipment:device.manufacturer+' '+device.model,time:new Date().toISOString(),result:complete?'manual':'cancelled',steps:items.map(s=>({id:s.id,label:s.title,state:checks.includes(s.id)?'done':'pending',message:checks.includes(s.id)?'Confirmado manualmente pelo técnico; não verificado pelo aplicativo.':'Não confirmado.'}))})
  async function finish(complete:boolean){setShow(false);setBusy(true);try{await onFinish(record(complete))}finally{setBusy(false)}}
  return <section className="panel wizard-panel">
- <div className="panel-heading"><div><h2>Configuração guiada · VSOL</h2><p>Etapa {index+1} de {items.length} · {checks.length} confirmadas</p></div><Badge tone="neutral">Manual</Badge></div>
+ <div className="panel-heading"><div><h2>Configuração guiada · {device.manufacturer} {device.model}</h2><p>Etapa {index+1} de {items.length} · {checks.length} confirmadas</p></div><Badge tone="neutral">Manual</Badge></div>
  <Notice title="Sem envio automático">Realize as alterações pela interface original da ONT. O aplicativo não executa comandos nem verifica o resultado por você.</Notice>
  <div className="section-divider"/><h3>{item.title}</h3>
  <ol className="guide-list">{item.instructions.map(s=><li key={s}>{s}</li>)}</ol>

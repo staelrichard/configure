@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.0-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.1-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -85,7 +85,7 @@ test('Resume at configured address verifies all core steps and audits optional r
  assert.ok(java.includes('stop("remote_wan_enabled"'))
  assert.ok(java.includes('stop("remote_readback"'))
  assert.ok(ui.includes('resumeAfterCore:resume&&resumeWan&&resumeCore'))
- assert.ok(bridge.includes('params.optBoolean("resumeAfterCore",false)?"192.168.200.254":"192.168.1.1"'))
+ assert.ok(bridge.includes('DeviceProfile.startIp(params)'))
 })
 
 test('Both native paths gate HTTP behind verified firewall and one authorized write',async()=>{
@@ -115,6 +115,50 @@ test('Handoff sequence configures the other radio first and protects transient c
  assert.match(java,/case 9: current=6;load\("lan"/)
  assert.match(java,/case 7: .*current=4;load\("wifi"/)
  assert.match(java,/case 4: current=5;load\("security"/)
- assert.ok(java.includes('FLAG_SECURE')&&java.includes('onExpectedWifi()')&&java.includes('fullScroll'))
+ assert.ok(!java.includes('FLAG_SECURE')&&java.includes('onExpectedWifi()')&&java.includes('fullScroll'))
  assert.ok(profile.includes('AndroidKeyStore')&&profile.includes('AES/GCM/NoPadding'))
+})
+
+test('Three model profiles and non-destructive catalog upgrade',async()=>{
+ const source=await readFile('src/adapters/deviceProfiles.ts','utf8')
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+ const url='data:text/javascript;base64,'+Buffer.from(js).toString('base64')
+ const {deviceProfiles,getDeviceProfile}=await import(url)
+ assert.equal(Object.keys(deviceProfiles).length,3)
+ assert.equal(deviceProfiles['vsol-323h'].ip,'192.168.1.1')
+ assert.equal(deviceProfiles['maxprint-1200gm-fxs'].ip,'192.168.10.1')
+ assert.equal(deviceProfiles['maxprint-1200gm-fxs'].admin,'telecom')
+ assert.equal(deviceProfiles['maxprint-1200gm-fxs'].validated,false)
+ const dbSource=(await readFile('src/database/index.ts','utf8')).replace("'../adapters/deviceProfiles'",JSON.stringify(url))
+ const dbJs=ts.transpileModule(dbSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+ const {builtInEquipment,mergeEquipment}=await import('data:text/javascript;base64,'+Buffer.from(dbJs).toString('base64'))
+ const custom={...builtInEquipment[0],id:'custom',manufacturer:'Outra',model:'ABC',adapterKey:undefined}
+ const merged=mergeEquipment([builtInEquipment[0],custom])
+ assert.equal(merged.length,4);assert.deepEqual(merged.find(x=>x.id==='custom'),custom)
+ assert.equal(mergeEquipment(merged).length,4)
+ assert.equal(getDeviceProfile(merged.find(x=>x.model==='1200GM FXS')).key,'maxprint-1200gm-fxs')
+ assert.equal(getDeviceProfile({...builtInEquipment[2],ip:'192.168.1.1'}),undefined)
+})
+test('Bridge sends model key and matching factory address; resume at configured IP',async()=>{
+ globalThis.window={}
+ const n=await load('src/services/native.ts')
+ const sent=[]
+ window.ConfigureNative={onmessage:null,postMessage(raw){const r=JSON.parse(raw);sent.push(r);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'automation',steps:[]})}))}}
+ const base={modelKey:'maxprint-1200gm-fxs',factoryIp:'192.168.10.1'}
+ await n.nativeAutomation(base);await n.nativeAutomation({...base,resumeAfterCore:true})
+ assert.equal(sent[0].ip,'192.168.10.1');assert.equal(sent[0].parameters.modelKey,'maxprint-1200gm-fxs')
+ assert.equal(sent[1].ip,'192.168.200.254')
+ delete globalThis.window
+})
+test('Model-specific native address, independent credential storage, and no screenshot restriction',async()=>{
+ const base='android/app/src/main/java/br/com/staelrichard/configure/'
+ const [p,credential,activity,bridge,manifest,probe,xml]=await Promise.all([
+ readFile(base+'DeviceProfile.java','utf8'),readFile(base+'CredentialProfile.java','utf8'),readFile(base+'AutomationActivity.java','utf8'),readFile(base+'MainActivity.java','utf8'),
+ readFile('android/app/src/main/AndroidManifest.xml','utf8'),readFile(base+'LocalProbe.java','utf8'),readFile('android/app/src/main/res/xml/network_security_config.xml','utf8')])
+ assert.ok(p.includes('maxprint-1200gm-fxs')&&p.includes('"192.168.10.1"')&&p.includes('factory.equals(p.optString("factoryIp"))'))
+ assert.ok(credential.includes('"configure_profile_"+model')&&credential.includes('"configure_profile_private"'))
+ assert.ok(bridge.includes('CredentialProfile.clear(this,request.optString("modelKey"))'))
+ assert.ok(activity.includes('ip=DeviceProfile.startIp(job)')&&activity.includes("ip.substring(0,ip.lastIndexOf('.')+1)"))
+ assert.ok(probe.includes('192.168.10.1')&&xml.includes('192.168.10.1'))
+ assert.ok(![activity,bridge,manifest].some(x=>x.includes('FLAG_SECURE')))
 })

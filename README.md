@@ -1,11 +1,23 @@
-# CONFIGURE Android 0.5.0-lab · VSOL V2802DAC
+# CONFIGURE Android 0.5.1-lab · três modelos
 
-Candidata a versão estável após confirmação física do fluxo completo. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
+A automação da 0.5.0 foi confirmada pelo técnico em teste físico na VSOL V2802DAC. Os dois modelos novos ainda precisam de validação física. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
+
+## Perfis adicionados na 0.5.1
+
+| Modelo | IP de fábrica | Status |
+|---|---|---|
+| VSOL 2802 / V2802DAC | 192.168.1.1 | Fluxo 0.5.0 testado em bancada |
+| VSOL 323H | 192.168.1.1 | Hipótese: padrão administrativo VSOL; testar etiqueta/firmware |
+| MAXPRINT 1200GM FXS | 192.168.10.1 | IP e credenciais de fábrica informados pelo técnico; testar firmware |
+
+Os três modelos usam o motor validado da 2802 e o IP final 192.168.200.254. Os campos administrativos iniciais vêm preenchidos por modelo e podem ser editados; a senha nova fica cifrada no aparelho, em um perfil separado por equipamento. O perfil original da 2802 continua compatível. O catálogo inclui os novos modelos automaticamente sem apagar histórico ou preferências. O motor só aceita os IPs locais previstos e a origem ativa da sessão. Não há garantia de que todos os firmwares tenham a mesma troca obrigatória de senha, formulários, índices de rádios ou retorno: se divergirem, interrompe sem repetir gravações.
+
+Capturas e gravações de tela liberadas em todas as telas, inclusive durante a execução. As senhas permanecem fora do relatório e do histórico. Compartilhe prints com credenciais de clientes apenas na equipe autorizada.
 
 ## Novidades
 - Perfil administrativo local: senha de fábrica pré-preenchida, credencial nova cadastrada uma vez e protegida com Android Keystore/AES-GCM. O perfil salvo é selecionado automaticamente. Nunca coloque senha administrativa personalizada no repositório público. Pode excluir o perfil na tela de automação.
 - Login: tenta ler somente o desafio exibido na página local, por texto ou imagem (OCR local integrado). Se não puder confirmar ou a ONT rejeitar, pede o código manualmente, sem sucessivas tentativas automáticas.
-- Histórico de execução cronológico com rolagem automática. A senha Wi-Fi aparece apenas na área temporária protegida durante a reconexão, não no relatório.
+- Histórico de execução cronológico com rolagem automática. A senha Wi-Fi aparece apenas na área temporária durante a reconexão, não no relatório.
 - Iniciar conectado ao 2.4 GHz de fábrica: WAN → Wi-Fi 5 GHz → segurança 5 GHz → LAN → trocar para 5 GHz configurado → autenticação e leitura LAN → Wi-Fi 2.4 GHz → segurança 2.4 GHz → etapas opcionais de bancada → salvar como padrão se autorizado → leitura final. O nome e a senha do 5 GHz são apresentados no momento da troca.
 - O Android pode pedir permissão de localização para identificar SSID/frequência; o app não registra localização. Se o sistema ocultar o SSID, haverá uma confirmação manual. A troca da rede continua sob controle do usuário; a retomada é automática ao detectar o 5 GHz e a sub-rede esperados. Se o sistema encerrar o processo, confirme o estado antes de retomar.
 - HTTP WAN 8080 e firewall baixo são opções EXCLUSIVAS de bancada isolada, desmarcadas por padrão; não habilitar em produção. Salvar padrão e excluir WAN também exigem autorização específica.
@@ -14,7 +26,7 @@ Candidata a versão estável após confirmação física do fluxo completo. Na 0
 
 No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.0 também no celular.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.1 também no celular.
 
 ## Retomar em uma ONT já configurada
 
@@ -25,12 +37,12 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 ## Rodada única de bancada
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
-2. CONFIGURE → Nova configuração → VSOL 2802 (V2802DAC) → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.5.0 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+2. CONFIGURE → Nova configuração → selecione VSOL 2802, VSOL 323H ou MAXPRINT 1200GM FXS → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
+3. A nova tela deve mostrar **Motor Android 0.5.1 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Cadastre a senha nova uma vez e mantenha o perfil protegido selecionado; a senha de fábrica já está preenchida. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). O app tenta preencher os códigos automaticamente; se não reconhecer, digite o código exibido e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, abra as configurações Wi-Fi pelo botão, conecte ao 5 GHz indicado após a LAN e retorne ao app; ele tenta continuar sozinho. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.
-7. Se a rotina parar, anote a etapa e o código. Encerrar e salvar relatório → Copiar relatório sem credenciais. Prints funcionam nas telas locais e no relatório nativo encerrado; a tela de execução/credenciais da ONT continua protegida. Não fotografe senhas ou identificadores de clientes. Não repita a execução nem resete antes de verificar o estado.
+7. Se a rotina parar, anote a etapa e o código. Encerrar e salvar relatório → Copiar relatório sem credenciais. Prints funcionam nas telas locais e no relatório nativo encerrado; a tela de execução/credenciais da ONT também permite capturas. Não fotografe senhas ou identificadores de clientes. Não repita a execução nem resete antes de verificar o estado.
 
 ## Implementação experimental — condições de segurança
 
@@ -45,7 +57,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 - A WebView da ONT é local, sem ponte JS nativa, HTTPS externos ou acesso a arquivos; foi vinculada à rede Wi-Fi para o teste. Credenciais em memória durante a execução e perfil opcional criptografado no Android, nunca armazenadas no histórico ou relatório. Se o processo for encerrado, a execução se perde e não deve ser refeita sem conferir o estado.
 
 ### Verificação
-Versão web e 28 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. As novidades 0.5.0 (OCR real, perfil Android, reconexão automática e nova sequência) ainda não foram testadas na ONT física.
+Versão web e 32 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. O fluxo 0.5.0 foi confirmado fisicamente pelo técnico na 2802. A 0.5.1 e os novos modelos ainda necessitam de validação física.
 
 ### Compilação local (opcional)
 Node 22+, JDK 17, Gradle 8.9, SDK Android 35 e Build Tools 35.0.0:

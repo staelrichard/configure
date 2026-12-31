@@ -1,3 +1,9 @@
+# CONFIGURE 0.5.1-lab — resultados
+- Teste físico informado pelo técnico: fluxo completo 0.5.0 na VSOL V2802DAC funcionou perfeitamente.
+- 0.5.1: TypeScript, Vite, assets Android e 32 testes automatizados de estrutura/fixtures passaram.
+- Novos testes: origem MAXPRINT, bloqueio de outros hosts, catálogo migrado sem excluir modelos extras, roteamento de fábrica e retomada, separação de credenciais e ausência de FLAG_SECURE.
+- APK nativo e smoke Chromium ainda dependem do GitHub Actions. VSOL 323H e MAXPRINT 1200GM FXS ainda requerem teste físico. O IP e credencial de fábrica da 323H foram assumidos iguais à 2802; confirmar antes da gravação.
+
 # CONFIGURE 0.5.0-lab — resultados
 - TypeScript, Vite, assets Android, 28 testes Node: OK.
 - Novo teste do desafio visível, rejeição de desafio oculto/código inválido, ordem 5 GHz antes de LAN/2.4 GHz, armazenamento cifrado e rolagem.

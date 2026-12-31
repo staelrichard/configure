@@ -7,6 +7,7 @@ final class AutomationJob {
         if (p == null || (p.optBoolean("resumeAfterWan",false) && !p.optBoolean("resumeAfterLogin",false)) || (p.optBoolean("resumeAfterCore",false) && (!p.optBoolean("resumeAfterWan",false)||!p.optBoolean("resumeAfterLogin",false)))) return false;
         String vlan=p.optString("vlan"), ssid=p.optString("ssid"), wifi=p.optString("wifiPassword");
         try {
+            DeviceProfile.startIp(p);
             if (!vlan.matches("[0-9]{1,4}") || Integer.parseInt(vlan)<1 || Integer.parseInt(vlan)>4094) return false;
             if (ssid.trim().isEmpty() || ssid.getBytes(StandardCharsets.UTF_8).length>27 || wifi.length()<8 || wifi.length()>63) return false;
             for(String k:new String[]{"admin","adminPassword","newPassword","pppoeUser","pppoePassword"}) {

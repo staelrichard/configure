@@ -4,7 +4,7 @@
   'use strict';
   const endpoints={login:'/boaform/admin/formLogin',password:'/boaform/admin/formLogPassCheck',wan:'/boaform/admin/formEthernet',wifi:'/boaform/admin/formWlanSetup',security:'/boaform/admin/formWlEncrypt',lan:'/boaform/formDhcpServer',firewall:'/boaform/admin/formFirewall',remote:'/boaform/formSAC'};
   const result=(code)=>({code});
-  const safeHost=location.protocol==='http:'&&['192.168.1.1','192.168.200.254'].includes(location.hostname)&&!location.port;
+  const safeHost=location.protocol==='http:'&&['192.168.1.1','192.168.10.1','192.168.200.254'].includes(location.hostname)&&!location.port;
   if(!safeHost)return result('origin');
   function form(key){
     const found=[...document.forms].filter(f=>{

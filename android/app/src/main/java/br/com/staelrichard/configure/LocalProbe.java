@@ -12,7 +12,7 @@ import java.net.URL;
 
 final class LocalProbe {
     static boolean allowed(String ip) {
-        return "192.168.1.1".equals(ip) || "192.168.200.254".equals(ip);
+        return "192.168.1.1".equals(ip) || "192.168.10.1".equals(ip) || "192.168.200.254".equals(ip);
     }
     static JSONObject result(String kind) {
         JSONObject out = new JSONObject();

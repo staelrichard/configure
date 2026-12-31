@@ -111,13 +111,13 @@ public final class MainActivity extends Activity {
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
             if ("hello".equals(type)) {
-                JSONObject info=LocalProbe.result("hello");info.put("version","0.5.0-lab");info.put("automation",true);info.put("profileSaved",CredentialProfile.exists(this));info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+                JSONObject info=LocalProbe.result("hello");info.put("version","0.5.1-lab");info.put("automation",true);info.put("profileSaved",CredentialProfile.exists(this,DeviceProfile.ORIGINAL));org.json.JSONArray profiles=new org.json.JSONArray();for(String model:DeviceProfile.KEYS)if(CredentialProfile.exists(this,model))profiles.put(model);info.put("savedProfiles",profiles);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
             } else if ("profileClear".equals(type)) {
-                try{CredentialProfile.clear(this);send(reply,id,LocalProbe.result("profile_cleared"));}
+                try{CredentialProfile.clear(this,request.optString("modelKey"));send(reply,id,LocalProbe.result("profile_cleared"));}
                 catch(Exception e){send(reply,id,LocalProbe.result("error"));}
             } else if ("automate".equals(type)) {
                 JSONObject params=request.optJSONObject("parameters");
-                String expectedIp=params!=null&&params.optBoolean("resumeAfterCore",false)?"192.168.200.254":"192.168.1.1";
+                String expectedIp="";try{if(params!=null)expectedIp=DeviceProfile.startIp(params);}catch(Exception ignored){}
                 if (automationReply != null || busy.get() || !expectedIp.equals(ip) || params==null) {
                     send(reply,id,LocalProbe.result("error"));return;
                 }

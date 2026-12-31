@@ -108,11 +108,11 @@ public final class AutomationActivity extends Activity {
     };
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         for(int i=0;i<ids.length;i++){states[i]="pending";messages[i]="Não executada.";}
         job=AutomationJob.take();
         if(!AutomationJob.valid(job)){finish();return;}
+        ip=DeviceProfile.startIp(job);
         resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
         resumeAfterWan=resumeAfterLogin&&job.optBoolean("resumeAfterWan",false);
         resumeAfterCore=resumeAfterWan&&job.optBoolean("resumeAfterCore",false);
@@ -198,7 +198,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.5.0 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.5.1 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -481,7 +481,7 @@ public final class AutomationActivity extends Activity {
     }
     private boolean hasTargetSubnet(){
         try{
-            String prefix=ip.equals("192.168.200.254")?"192.168.200.":"192.168.1.";
+            String prefix=ip.substring(0,ip.lastIndexOf('.')+1);
             for(Network n:cm.getAllNetworks()){
                 NetworkCapabilities caps=cm.getNetworkCapabilities(n);
                 if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
@@ -510,7 +510,7 @@ public final class AutomationActivity extends Activity {
         waitingReconnect=true;reconnectExpected5=useFive;
         mark("running",text);
         if(useFive){
-            // Password shown only temporarily in FLAG_SECURE Activity; never in logs or history.
+            // Password shown only temporarily; never in logs or history. Screenshots explicitly allowed.
             reconnectInfo.setText("Conecte à rede: "+fiveSsid()+"\nSenha Wi-Fi: "+job.optString("wifiPassword")+"\nAguarde o novo endereço IP e volte ao CONFIGURE.");
         }else reconnectInfo.setText("Reconecte à mesma rede Wi-Fi atual da ONT e retorne.");
         reconnectInfo.setVisibility(android.view.View.VISIBLE);wifiSettings.setVisibility(android.view.View.VISIBLE);
@@ -544,7 +544,7 @@ public final class AutomationActivity extends Activity {
     private void complete(String message){
         finished=true;generation++;handler.removeCallbacks(timeout);waitingCaptcha=false;waitingReconnect=false;hideReconnect();
         action.setVisibility(android.view.View.GONE);web.stopLoading();web.setVisibility(android.view.View.GONE);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);job=null;exit.setText("Encerrar e salvar relatório");show();title.setText(message);
+        job=null;exit.setText("Encerrar e salvar relatório");show();title.setText(message);
     }
     private void pauseReconnect(boolean lan){
         if(finished)return;generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
@@ -557,7 +557,7 @@ public final class AutomationActivity extends Activity {
     private void stop(String code,String message){
         if(finished)return;finished=true;scanActive=false;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;
         handler.removeCallbacks(timeout);hideReconnect();action.setVisibility(android.view.View.GONE);if(web!=null)web.stopLoading();
-        if(web!=null)web.setVisibility(android.view.View.GONE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if(web!=null)web.setVisibility(android.view.View.GONE);
         mark("failed",message+" ["+code+"]");exit.setText("Encerrar e salvar relatório");
         job=null;
     }
