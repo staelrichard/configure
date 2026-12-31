@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.6-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.7-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -98,4 +98,13 @@ test('Both native paths gate HTTP behind verified firewall and one authorized wr
  assert.ok(java.includes('case 14: remoteConfirmed=true;startSave();'))
  assert.ok(java.includes('remoteRequested&&(!firewallConfirmed||!remoteConfirmed)'))
  assert.ok(java.includes('finalIndex==finalOps.length?"firewallVerify":"remoteVerify"'))
+})
+
+test('Save uses the captured GET page, not menu guessing, and requires explicit authorization',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ assert.ok(java.includes('if(op.equals("save"))return "/mgm_config_file.asp";'))
+ assert.ok(java.includes('if(saveRequested){load("save",path("save"),"prepare");}'))
+ assert.ok(java.includes('d.put("saveAuthorized",saveRequested)'))
+ assert.ok(java.includes('window.__configureSaveCommit'))
+ assert.ok(!java.includes('saveDiscover'))
 })

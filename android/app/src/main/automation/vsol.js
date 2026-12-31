@@ -49,7 +49,7 @@
         return candidates[0];
       }
     }
-    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
+    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar atual como padrão|salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
     const candidates=[...f.elements].filter(e=>visible(e)&&(/^(submit|button|image)$/.test(e.type))&&words[kind].test((e.value||e.innerText||e.alt||'').trim()));
     if(candidates.length!==1)throw Error('button_'+kind);
     return candidates[0];
@@ -83,6 +83,33 @@
         if(!authorize(e.target)){e.preventDefault();e.stopImmediatePropagation();}
       },true);
       try{b.click();}catch(_){if(!committed&&window.__configureWanCommit==='pending')window.__configureWanCommit='click_error';}
+    },150);
+    return result('submitted');
+  }
+  function safeSaveTarget(f,b){
+    if(form('save')!==f||all(f,'csrftoken').length!==1||!one(f,'csrftoken').value)return false;
+    if([...f.elements].some(e=>e.type==='file'))return false;
+    if(/multipart/i.test(f.getAttribute('enctype')||''))return false;
+    if(b.getAttribute&&['formaction','formmethod','formtarget','formenctype'].some(n=>b.getAttribute(n)!==null))return false;
+    if(f.getAttribute('target')&&!['_self',''].includes(f.getAttribute('target')))return false;
+    return button(f,'save')===b;
+  }
+  function sendSave(f){
+    const b=button(f,'save');
+    if(!proto||premature||!safeSaveTarget(f,b))throw Error('form_save');
+    window.__configureSaveCommit='pending';
+    setTimeout(()=>{
+      let committed=false;
+      function authorize(target,submitter){
+        if(committed)return false;
+        try{
+          if(target!==f||(submitter&&submitter!==b)||!safeSaveTarget(f,b)){window.__configureSaveCommit='blocked_form';return false;}
+          committed=true;window.__configureSaveCommit='authorized';return true;
+        }catch(_){window.__configureSaveCommit='blocked_form';return false;}
+      }
+      proto.submit=function(){if(authorize(this,null))return originalSubmit.call(this);};
+      document.addEventListener('submit',e=>{if(!authorize(e.target,e.submitter)){e.preventDefault();e.stopImmediatePropagation();}},true);
+      try{b.click();}catch(_){if(!committed&&window.__configureSaveCommit==='pending')window.__configureSaveCommit='click_error';}
     },150);
     return result('submitted');
   }
@@ -173,16 +200,6 @@
   }
   try{
     if(step==='inspect')return inspect();
-    if(step==='saveDiscover'){
-      const docs=[document];for(const frame of document.querySelectorAll('iframe,frame')){try{if(frame.contentDocument&&frame.contentDocument.location.origin===location.origin)docs.push(frame.contentDocument)}catch{}}
-      const paths=new Set();
-      for(const doc of docs)for(const a of doc.querySelectorAll('a[href]')){
-        if(!/^(arquivo de configuração|configuration file)$/i.test(a.textContent.trim()))continue;
-        const u=new URL(a.getAttribute('href'),doc.location.href);
-        if(u.origin===location.origin&&!u.search&&!u.hash&&/^\/[A-Za-z0-9_/-]+\.asp$/.test(u.pathname)&&!/reset|reboot|restore|logout/i.test(u.pathname))paths.add(u.pathname);
-      }
-      return paths.size===1?{code:'save_path',path:[...paths][0]}:result('save_path_unknown');
-    }
     if(step==='remote'||step==='remoteVerify'||step==='remoteAudit'){
       const f=form('remote'),c=remoteControls(f);
       const port=/^[0-9]{1,5}$/.test(c.port.value)&&Number(c.port.value)>=1&&Number(c.port.value)<=65535?String(Number(c.port.value)):'unknown';
@@ -205,7 +222,9 @@
       button(f,'firewall');set(f,'filterLevel','0',true);return send(f,'firewall');
     }
     if(step==='save'){
-      const f=form('save');return send(f,'save');
+      if(data.saveAuthorized!==true)return result('save_not_authorized');
+      if(new URL(location.href).pathname!=='/mgm_config_file.asp')return result('save_page');
+      const f=form('save');return sendSave(f);
     }
     if(step==='wanSnapshot'){
       const f=form('wan'),o=wanOptions(f);

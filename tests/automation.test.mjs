@@ -74,13 +74,29 @@ test('Diagnóstico estrutural inclui somente nomes, não valores ou token',()=>{
  const r=f.runResult('inspect',{})
  assert.equal(r.code,'inspected');assert.ok(r.fields.includes('username1'));assert.ok(!r.fields.includes('private'));assert.equal(f.clicks(),0)
 })
-test('Salvar padrão exige formulário original e botão preciso, nunca reset',()=>{
- const f=fixture('/boaform/admin/formMgmCurrToDfConfig',{csrftoken:'test'},'Salvar como o Padrão')
- assert.equal(f.run('save',{}),'submitted');assert.equal(f.clicks(),1)
- const g=fixture('/boaform/admin/formMgmCurrToDfConfig',{csrftoken:'test'},'Cancelar o padrão')
- assert.equal(g.run('save',{}),'button_save');assert.equal(g.clicks(),0)
- const h=fixture('/boaform/admin/formRestore',{csrftoken:'test'},'Salvar como o Padrão')
- assert.equal(h.run('save',{}),'form_save');assert.equal(h.clicks(),0)
+test('Salvar padrão exige página, formulário original e botão real; nunca reset/upload',()=>{
+ function save(endpoint,label,fields={csrftoken:'test'}){
+  const f=fixture(endpoint,fields,label,'192.168.200.254')
+  f.context.location.href='http://192.168.200.254/mgm_config_file.asp'
+  return f
+ }
+ const f=save('/boaform/admin/formMgmCurrToDfConfig','Salvar atual como padrão')
+ const btn=f.list.at(-1);btn.click=()=>{f.form.submit();f.form.submit()}
+ assert.equal(f.run('save',{}),'save_not_authorized');assert.equal(f.commits(),0)
+ assert.equal(f.run('save',{saveAuthorized:true}),'submitted');assert.equal(f.commits(),1)
+ assert.equal(f.context.window.__configureSaveCommit,'authorized')
+ const g=save('/boaform/admin/formMgmCurrToDfConfig','Cancelar padrão de auto-atendimento')
+ assert.equal(g.run('save',{saveAuthorized:true}),'button_save');assert.equal(g.clicks(),0)
+ const h=save('/boaform/admin/formRestore','Salvar atual como padrão')
+ assert.equal(h.run('save',{saveAuthorized:true}),'form_save');assert.equal(h.clicks(),0)
+ const upload=save('/boaform/formMgmCurrToDfConfig','Salvar atual como padrão',{csrftoken:'test',config:{value:'',type:'file'}})
+ assert.equal(upload.run('save',{saveAuthorized:true}),'form_save');assert.equal(upload.clicks(),0)
+ const wrongPage=save('/boaform/formMgmCurrToDfConfig','Salvar atual como padrão')
+ wrongPage.context.location.href='http://192.168.200.254/other.asp'
+ assert.equal(wrongPage.run('save',{saveAuthorized:true}),'save_page');assert.equal(wrongPage.clicks(),0)
+ const changed=save('/boaform/formMgmCurrToDfConfig','Salvar atual como padrão')
+ changed.list.at(-1).click=()=>{changed.form.getAttribute=k=>k==='action'?'/boaform/formRestore':k==='method'?'post':null;changed.form.submit()}
+ assert.equal(changed.run('save',{saveAuthorized:true}),'submitted');assert.equal(changed.commits(),0);assert.equal(changed.context.window.__configureSaveCommit,'blocked_form')
 })
 test('Exclusão WAN exige duas INTERNET distintas; nunca remove TR069 ou candidata nova',()=>{
  function wan(options){

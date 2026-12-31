@@ -41,7 +41,7 @@ public final class AutomationActivity extends Activity {
     private int scanIndex=0,finalIndex=0,wanSelection=0;
     private JSONArray wanBefore=new JSONArray(),wanTried=new JSONArray();
     private boolean radioSelecting=false,wanSnapshotKnown=false,resumeAfterLogin=false,resumeAfterWan=false,resumeAfterCore=false,preSaveReadback=false;
-    private String originalWan="",newWan="",savePath="",reconnectOp="";
+    private String originalWan="",newWan="",reconnectOp="";
     private boolean deleteRequested=false,saveRequested=false,remoteRequested=false,firewallConfirmed=false,remoteWriteAttempted=false,remoteConfirmed=false;
     private boolean scanActive=false;
     private String script,ip="192.168.1.1",phase="",operation="";
@@ -64,7 +64,14 @@ public final class AutomationActivity extends Activity {
                 else stop("timeout","Tempo esgotado. A gravação pode ter ocorrido; não será repetida.");
             });return;
         }
-        if(current==10&&phase.equals("response")){pauseReboot();return;}
+        if(current==10&&phase.equals("response")){
+            web.evaluateJavascript("window.__configureSaveCommit || 'unknown'",raw->{
+                if(finished)return;
+                String status=raw==null?"unknown":raw.replace("\"","");
+                if(status.matches("blocked_form|click_error|pending"))stop("save_"+status,"Salvamento não confirmado pelo botão original. Nenhum novo envio automático.");
+                else pauseReboot();
+            });return;
+        }
         if(current==6 && phase.equals("response"))pauseReconnect(true);
         else if(isWifiWrite())pauseWifi();
         else stop("timeout","Tempo esgotado. A gravação pode ter ocorrido; não será repetida.");
@@ -151,7 +158,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.6 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.4.7 · "+(finished?"Execução encerrada":labels[current]));
         StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }
@@ -192,8 +199,7 @@ public final class AutomationActivity extends Activity {
         if(op.equals("password"))return "/formAdminPSK.asp";
         if(op.startsWith("remote"))return "/rmtacc.asp";
         if(op.startsWith("firewall"))return "/secu_firewall_level.asp";
-        if(op.equals("saveDiscover"))return "/mobile/index_mobile.asp";
-        if(op.equals("save"))return savePath;
+        if(op.equals("save"))return "/mgm_config_file.asp";
         return "/admin/login.asp";
     }
     private void loaded(String url){
@@ -248,6 +254,7 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}
         if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
         if(op.equals("firewall")||op.equals("remote")){d.put("remoteAuthorized",remoteRequested);d.put("firewallConfirmed",firewallConfirmed);}
+        if(op.equals("save"))d.put("saveAuthorized",saveRequested);
         return d;
     }
     private void evaluate(String op){
@@ -318,13 +325,6 @@ public final class AutomationActivity extends Activity {
                         handler.postDelayed(()->{if(!finished&&!processing&&generation==gen&&activeNavigation==nav)loaded(web.getUrl());},950);
                         return;
                     }
-                    if(op.equals("saveDiscover")){
-                        String candidate=response.optString("path");
-                        if(code.equals("save_path")&&candidate.matches("/[A-Za-z0-9_/-]+\\.asp")&&!candidate.toLowerCase(java.util.Locale.ROOT).matches(".*(reset|reboot|restore|logout).*")){
-                            savePath=candidate;load("save",savePath,"prepare");return;
-                        }
-                        stop("save_path_unknown","Menu de arquivo de configuração não identificado; nenhum salvamento de padrão enviado.");return;
-                    }
                     if("captcha".equals(code)||"captcha_empty".equals(code)){
                         handler.removeCallbacks(timeout);waitingCaptcha=true;
                         mark("running","Digite somente o código de verificação exibido abaixo.");
@@ -366,7 +366,7 @@ public final class AutomationActivity extends Activity {
                     preSaveReadback=false;states[13]="done";messages[13]="WAN, LAN e ambas as bandas confirmadas no novo IP antes do salvamento.";
                     if(remoteRequested){startBenchFirewall();}else{current=14;load("remoteAudit",path("remoteAudit"),"verify");}return;
                 }
-                finalIndex++;if(finalIndex<finalOps.length)load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");else if(remoteRequested&&finalIndex<finalOps.length+2){String f=finalIndex==finalOps.length?"firewallVerify":"remoteVerify";load(f,path(f),"verify");}else{states[10]="done";messages[10]="Solicitação de salvar enviada; parâmetros lidos após reconexão (reinício não comprovado isoladamente).";complete("Leituras finais concluídas.");}break;
+                finalIndex++;if(finalIndex<finalOps.length)load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");else if(remoteRequested&&finalIndex<finalOps.length+2){String f=finalIndex==finalOps.length?"firewallVerify":"remoteVerify";load(f,path(f),"verify");}else{states[10]="done";messages[10]="Botão salvar atual como padrão acionado; parâmetros conferidos após reconexão. Reinício e padrão de futuros resets não comprovados isoladamente.";complete("Leituras finais concluídas.");}break;
             default: stop("sequence","Etapa inesperada.");
         }
     }
@@ -377,7 +377,7 @@ public final class AutomationActivity extends Activity {
     private void startSave(){
         if(remoteRequested&&(!firewallConfirmed||!remoteConfirmed)){stop("bench_not_confirmed","Firewall e HTTP remoto precisam estar confirmados antes do salvamento.");return;}
         current=10;
-        if(saveRequested){load("saveDiscover",path("saveDiscover"),"prepare");}
+        if(saveRequested){load("save",path("save"),"prepare");}
         else{states[10]="cancelled";messages[10]="Salvamento como padrão não autorizado.";complete("Configuração lida; padrão não alterado.");}
     }
     private void pauseWifi(){
@@ -389,7 +389,7 @@ public final class AutomationActivity extends Activity {
     }
     private void pauseReboot(){
         generation++;processing=false;handler.removeCallbacks(timeout);waitingReconnect=true;web.stopLoading();
-        mark("running","Salvamento solicitado. Aguarde a ONT e reconecte ao Wi-Fi.");
+        mark("running","Salvamento solicitado; resultado ainda não comprovado. Aguarde a ONT e reconecte ao Wi-Fi.");
         current=13;mark("running","Após reconectar, faremos novo login e leitura dos parâmetros.");
         action.setText("Já reconectei — validar");action.setVisibility(android.view.View.VISIBLE);
         action.setOnClickListener(v->{if(waitingReconnect&&bindWifi())load("loginPrepare","/admin/login.asp","prepare");});
