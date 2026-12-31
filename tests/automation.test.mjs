@@ -42,11 +42,10 @@ test('Password change fills only original visible inputs, never assumes encoding
  assert.equal(f.clicks(),1);assert.equal(f.list.find(e=>e.name==='affirmPasswd').value,'new-pass')
 })
 test('WLAN wrong index or region stops before submission; no preset guessing',()=>{
- const fields={wlan_idx:{value:'0',type:'hidden'},regDomain:'14',csrftoken:'token'}
+ const fields={wlan_idx:{value:'0',type:'hidden'},Band2G5GSupport:{value:'2',type:'hidden'},regDomain:'14',csrftoken:'token'}
  const f=fixture('/boaform/admin/formWlanSetup',fields,'Apply Changes')
- const r=f.runResult('wifi',{band:'1',ssid:'Rede'});assert.equal(r.code,'band_path');assert.equal(r.path,'/admin/wlbasic.asp?wlan_idx=1');assert.equal(f.clicks(),0)
- f.context.location.href='http://192.168.1.1/admin/wlbasic.asp?wlan_idx=1'
- assert.equal(f.run('wifi',{band:'1',ssid:'Rede',bandProbeAttempted:true}),'band_selection_expected_1_actual_0');assert.equal(f.clicks(),0)
+ assert.equal(f.run('radioCheck',{band:'1'}),'band_selection_expected_1_actual_0');assert.equal(f.clicks(),0)
+ assert.equal(f.run('wifi',{band:'1',ssid:'Rede'}),'band_selection_expected_1_actual_0');assert.equal(f.clicks(),0)
  const g=fixture('/boaform/admin/formWlanSetup',{...fields,regDomain:'99'},'Apply Changes')
  assert.equal(g.run('wifi',{band:'0',ssid:'Rede'}),'regulatory_domain');assert.equal(g.clicks(),0)
 })
@@ -133,19 +132,25 @@ test('Real save control name accepted for WLAN security, without relying on the 
  assert.equal(f.run('security',{band:'1',wifiPassword:'test-password'}),'submitted');assert.equal(f.clicks(),1)
 })
 
-test('Hidden wireless index is never modified; a successful GET must return the correct radio',()=>{
- const fields={wlan_idx:{value:'0',type:'hidden'},wlanBand2G5GSelect:{value:'0',type:'hidden'},band:'75',mode:'0',ssid:'Old',chanwid:'2',chan:'52',regDomain:'14',csrftoken:'test'}
+test('Firmware redirect must produce actual radio and support; wrong radio is never submitted',()=>{
+ const fields={wlan_idx:{value:'0',type:'hidden'},Band2G5GSupport:{value:'2',type:'hidden'},wlanBand2G5GSelect:{value:'2',type:'hidden'},band:'75',mode:'0',ssid:'Old',chanwid:'2',chan:'52',regDomain:'14',csrftoken:'test'}
  const f=fixture('/boaform/admin/formWlanSetup',fields,'Apply Changes');f.list.at(-1).name='save'
- const r=f.runResult('wifi',{band:'1',ssid:'Rede'})
- assert.equal(r.path,'/admin/wlbasic.asp?wlan_idx=1');assert.equal(f.clicks(),0)
+ assert.equal(f.run('radioCheck',{band:'0'}),'radio_confirmed');assert.equal(f.clicks(),0)
+ assert.equal(f.run('radioCheck',{band:'1'}),'band_selection_expected_1_actual_0')
+ assert.equal(f.run('wifi',{band:'1',ssid:'Rede'}),'band_selection_expected_1_actual_0');assert.equal(f.clicks(),0)
  assert.equal(f.list.find(e=>e.name==='wlan_idx').value,'0')
- // New response to GET, with server-confirmed index, allows the original save.
- const g=fixture('/boaform/admin/formWlanSetup',{...fields,wlan_idx:{value:'1',type:'hidden'}},'Apply Changes');g.list.at(-1).name='save'
- assert.equal(g.run('wifi',{band:'1',ssid:'Rede',bandProbeAttempted:true}),'submitted')
+ const g=fixture('/boaform/admin/formWlanSetup',{...fields,wlan_idx:{value:'1',type:'hidden'},Band2G5GSupport:{value:'1',type:'hidden'},band:'10'},'Apply Changes');g.list.at(-1).name='save'
+ assert.equal(g.run('radioCheck',{band:'1'}),'radio_confirmed');assert.equal(g.clicks(),0)
+ assert.equal(g.run('wifi',{band:'1',ssid:'Rede'}),'submitted')
  assert.equal(g.list.find(e=>e.name==='ssid').value,'Rede_2.4G');assert.equal(g.clicks(),1)
+ assert.equal(g.run('wifiVerify',{band:'1',ssid:'Rede'}),'verified')
+ assert.equal(g.list.find(e=>e.name==='wlan_idx').value,'1')
+ const bad=fixture('/boaform/admin/formWlanSetup',{...fields,wlan_idx:{value:'1',type:'hidden'}},'Apply Changes')
+ assert.equal(bad.run('radioCheck',{band:'1'}),'band_support_mismatch')
+ assert.equal(bad.run('wifi',{band:'1',ssid:'Rede'}),'band_support_mismatch');assert.equal(bad.clicks(),0)
  const h=fixture('/boaform/admin/formWlEncrypt',{wlan_idx:{value:'1',type:'hidden'},wpaSSID:'0',csrftoken:'test'},'Apply Changes')
- assert.equal(h.runResult('security',{band:'0'}).path,'/wlwpa.asp?wlan_idx=0');assert.equal(h.clicks(),0)
- assert.equal(h.run('security',{band:'0',bandProbeAttempted:true}),'band_selection_expected_0_actual_1');assert.equal(h.clicks(),0)
+ assert.equal(h.run('security',{band:'0'}),'band_selection_expected_0_actual_1');assert.equal(h.clicks(),0)
+ assert.equal(h.run('securityVerify',{band:'0'}),'band_selection_expected_0_actual_1');assert.equal(h.clicks(),0)
 })
 test('Resume after WAN never creates or removes WAN; confirms existing settings by readback',()=>{
  const data={resumeAfterWan:true,pppoeUser:'bench',vlan:'200'}

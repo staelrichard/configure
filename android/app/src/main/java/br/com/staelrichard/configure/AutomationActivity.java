@@ -38,9 +38,9 @@ public final class AutomationActivity extends Activity {
     private final String[] scanPaths={"/net_eth_links.asp","/admin/wlbasic.asp","/wlwpa.asp","/net_dhcpd.asp","/secu_firewall_level.asp","/rmtacc.asp"};
     private final String[] finalOps={"wanVerify","lanVerify","wifiVerify","securityVerify","wifiVerify","securityVerify"};
     private final StringBuilder diagnostics=new StringBuilder();
-    private int scanIndex=0,finalIndex=0,bandNavigation=0,wanSelection=0;
+    private int scanIndex=0,finalIndex=0,wanSelection=0;
     private JSONArray wanBefore=new JSONArray(),wanTried=new JSONArray();
-    private boolean bandProbeAttempted=false,wanSnapshotKnown=false,resumeAfterLogin=false,resumeAfterWan=false;
+    private boolean radioSelecting=false,wanSnapshotKnown=false,resumeAfterLogin=false,resumeAfterWan=false;
     private String originalWan="",newWan="",savePath="",reconnectOp="";
     private boolean deleteRequested=false,saveRequested=false,remoteRequested=false;
     private boolean scanActive=false;
@@ -149,7 +149,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.3 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.4.4 · "+(finished?"Execução encerrada":labels[current]));
         StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }
@@ -164,12 +164,20 @@ public final class AutomationActivity extends Activity {
     }
     private void load(String op,String path,String nextPhase){
         if(finished)return;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
-        operation=op;phase=nextPhase;bandNavigation=0;bandProbeAttempted=false;wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
-        web.loadUrl("http://"+ip+path);
+        operation=op;phase=nextPhase;radioSelecting=false;wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+        if(op.startsWith("wifi")||op.startsWith("security")){
+            // Exact 302 navigation captured by the technician in the 2.4 GHz menu.
+            // Select the radio even before readback/reconnect; then confirm its form.
+            radioSelecting=true;
+            mark("running","Selecionando o rádio pelo menu original da ONT…");
+            web.loadUrl("http://"+ip+"/boaform/formWlanRedirect?redirect-url=/wlbasic.asp&wlan_idx="+radioIndex());
+        }else web.loadUrl("http://"+ip+path);
     }
+    private String radioIndex(){return (current==4||current==5||(current==13&&(finalIndex==2||finalIndex==3)))?"1":"0";}
+    private boolean basicPath(String p){return "/wlbasic.asp".equals(p)||"/admin/wlbasic.asp".equals(p);}
     private String path(String op){
         if(op.startsWith("wan"))return "/net_eth_links.asp";
-        if(op.startsWith("wifi"))return "/admin/wlbasic.asp";
+        if(op.startsWith("wifi"))return "/wlbasic.asp";
         if(op.startsWith("security"))return "/wlwpa.asp";
         if(op.startsWith("lan"))return "/net_dhcpd.asp";
         if(op.equals("password"))return "/formAdminPSK.asp";
@@ -186,6 +194,11 @@ public final class AutomationActivity extends Activity {
             if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){scanActive=false;stop("session","Sessão perdida durante o mapeamento.");return;}
             if(!scanPaths[scanIndex].equals(p))return;
             evaluate("inspect");return;
+        }
+        if(radioSelecting){
+            if("/boaform/formWlanRedirect".equals(p)){handler.postDelayed(timeout,25000);return;}
+            if(!basicPath(p)){stop("band_redirect","Redirecionamento do menu WLAN não reconhecido. Nenhuma configuração Wi-Fi enviada.");return;}
+            evaluate("radioCheck");return;
         }
         if(phase.equals("response")){
             if(activeNavigation<=submittedFromNav){handler.postDelayed(timeout,25000);return;}
@@ -213,7 +226,7 @@ public final class AutomationActivity extends Activity {
         }
         if(operation.startsWith("login")){
             if(!"/admin/login.asp".equals(p)&&!"/mobile/login_mobile.asp".equals(p)){stop("login_page","Página de login inesperada.");return;}
-        }else if(!path(operation).equals(p)){stop("page","O endereço do formulário não corresponde ao mapeamento.");return;}
+        }else if(!path(operation).equals(p)&&!(operation.startsWith("wifi")&&basicPath(p))){stop("page","O endereço do formulário não corresponde ao mapeamento.");return;}
         evaluate(operation);
     }
     private JSONObject data(String op)throws Exception{
@@ -221,8 +234,9 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("login")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(current==0?"adminPassword":"newPassword"));}
         if(op.equals("password")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));}
         if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
-        if(op.startsWith("wifi")){d.put("bandProbeAttempted",bandProbeAttempted);d.put("band",(current==4||(current==13&&finalIndex==2))?"1":"0");d.put("ssid",job.getString("ssid"));}
-        if(op.startsWith("security")){d.put("bandProbeAttempted",bandProbeAttempted);d.put("band",(current==5||(current==13&&finalIndex==3))?"1":"0");d.put("wifiPassword",job.getString("wifiPassword"));}
+        if(op.equals("radioCheck"))d.put("band",radioIndex());
+        if(op.startsWith("wifi")){d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
+        if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}
         if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
         return d;
     }
@@ -237,6 +251,20 @@ public final class AutomationActivity extends Activity {
                 try{
                     JSONObject response=new JSONObject(raw);String code=response.optString("code");
                     if(scanActive){String fields=response.optString("fields");if(!fields.matches("[A-Za-z0-9_:, |/áéíóúãõçA-Z .-]{0,1200}"))fields="Estrutura não reconhecida";scanNext(fields.isEmpty()?"Sem estrutura reconhecida":fields);return;}
+                    if(op.equals("radioCheck")){
+                        if(!radioSelecting||!code.equals("radio_confirmed")){
+                            if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="band_selection";
+                            stop(code,"Rádio não confirmado após seleção pelo menu original. Nenhum envio Wi-Fi.");return;
+                        }
+                        radioSelecting=false;
+                        if(operation.startsWith("security")){
+                            // The original menu redirects to WLAN Basic; only then
+                            // visit the security page for that selected radio.
+                            handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+                            web.loadUrl("http://"+ip+path(operation));return;
+                        }
+                        evaluate(operation);return;
+                    }
                     if(op.equals("wanSnapshot")){
                         JSONArray options=response.optJSONArray("options");wanSnapshotKnown=options!=null&&options.length()<=32;
                         if(wanSnapshotKnown){for(int i=0;i<options.length();i++){String opt=options.optString(i);if(!opt.matches("[A-Za-z0-9_.-]{1,64}")){wanSnapshotKnown=false;break;}wanBefore.put(opt);}}
@@ -248,8 +276,8 @@ public final class AutomationActivity extends Activity {
                         if(code.equals("wan_delete_ready")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}")&&!response.optString("candidate").equals(originalWan)){newWan=response.optString("candidate");load("wanDelete",path("wanDelete"),"prepare");return;}
                         mark("cancelled","Identidade da WAN original/nova não confirmada; sem exclusão.");current=4;load("wifi",path("wifi"),"prepare");return;
                     }
-                    if(code.equals("band_selected")||code.equals("wan_selected")){
-                        if(code.equals("band_selected")?++bandNavigation>2:++wanSelection>(resumeAfterWan?8:1)){stop(code,"Seleção não confirmada; não será repetida.");return;}
+                    if(code.equals("wan_selected")){
+                        if(++wanSelection>(resumeAfterWan?8:1)){stop(code,"Seleção não confirmada; não será repetida.");return;}
                         if(code.equals("wan_selected")&&resumeAfterWan){
                             String candidate=response.optString("candidate");
                             if(!candidate.matches("[A-Za-z0-9_.-]{1,64}")){stop("wan_readback","Identidade da WAN não confirmada.");return;}
@@ -259,11 +287,6 @@ public final class AutomationActivity extends Activity {
                         final int nav=activeNavigation,gen=generation;
                         handler.postDelayed(()->{if(!finished&&!processing&&generation==gen&&activeNavigation==nav)loaded(web.getUrl());},950);
                         return;
-                    }
-                    if(code.equals("band_path")){
-                        String b=response.optString("path");
-                        if(++bandNavigation>2||!b.matches("/(?:admin/wlbasic|wlwpa)\\.asp\\?wlan_idx=[01]")){stop("band_selection","Não foi possível selecionar a banda por navegação local.");return;}
-                        bandProbeAttempted=true;handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);web.loadUrl("http://"+ip+b);return;
                     }
                     if(op.equals("saveDiscover")){
                         String candidate=response.optString("path");

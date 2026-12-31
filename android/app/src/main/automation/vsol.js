@@ -97,32 +97,18 @@
   const block=()=>{premature=true;};
   if(proto){proto.submit=block;if(originalRequestSubmit)proto.requestSubmit=block;document.addEventListener('submit',guard,true);}
   function restore(){if(proto){proto.submit=originalSubmit;if(originalRequestSubmit)proto.requestSubmit=originalRequestSubmit;document.removeEventListener('submit',guard,true);}}
-  function bandLink(path,idx,f,probeAttempted){
-    const sel=all(f,'wlanBand2G5GSelect');
-    if(sel.length===1&&sel[0].tagName==='SELECT'&&visible(sel[0])){
-      const options=[...sel[0].options].filter(o=>!o.disabled&&(idx==='1'?/^(?:wlan\s*)?2[.,]4\s*(?:g|ghz)(?:\s*\(.*\))?$/i:/^(?:wlan\s*)?5\s*(?:g|ghz)(?:\s*\(.*\))?$/i).test((o.textContent||o.text||'').trim()));
-      if(options.length===1&&sel[0].value!==options[0].value){
-        set(f,'wlanBand2G5GSelect',options[0].value,true);
-        if(premature)throw Error('band_selection');
-        return result('band_selected');
-      }
+  // Radio selection is performed by the firmware's observed GET
+  // /boaform/formWlanRedirect?redirect-url=/wlbasic.asp&wlan_idx=1
+  // Never patch the hidden radio fields. Inspect only the returned form.
+  function checkRadio(f,idx,basic){
+    if(!['0','1'].includes(idx))throw Error('band_selection');
+    const actual=read(f,'wlan_idx');
+    if(actual!==idx)return 'band_selection_expected_'+idx+'_actual_'+(['0','1'].includes(actual)?actual:'unknown');
+    if(basic){
+      const support=read(f,'Band2G5GSupport');
+      if(support!==(idx==='1'?'1':'2'))return 'band_support_mismatch';
     }
-    // Only local GET navigation, never overwrite hidden radio selectors or submit
-    // a WLAN configuration to select a radio. Require readback of wlan_idx afterwards.
-    const target=path+'?wlan_idx='+idx;
-    const current=new URL(location.href);
-    if(probeAttempted||(current.pathname===path&&current.searchParams.get('wlan_idx')===idx)){
-      const actual=read(f,'wlan_idx');
-      return result('band_selection_expected_'+idx+'_actual_'+(['0','1'].includes(actual)?actual:'unknown'));
-    }
-    const hits=new Set();
-    for(const a of (typeof document.querySelectorAll==='function'?document.querySelectorAll('a[href]'):[])){
-      const u=new URL(a.getAttribute('href'),location.href);
-      if(u.origin===location.origin&&u.pathname===path&&u.searchParams.size===1&&u.searchParams.get('wlan_idx')===idx&&!u.hash)hits.add(u.pathname+u.search);
-    }
-    // The observed hidden index suggests this query, but firmware support is
-    // not assumed. One bounded navigation probe; the returned form must match.
-    return ['0','1'].includes(idx)?{code:'band_path',path:hits.size===1?[...hits][0]:target}:result('band_selection');
+    return '';
   }
   function remoteControls(f){
     // Exact names confirmed by the real 0.4.0 report; don't change other protocols/IP ACLs.
@@ -177,7 +163,8 @@
         const controls=[...f.elements].filter(e=>/^(applyWan|rmWan|save|set|apply|lkname|wlanBand2G5GSelect|wlan_idx|l_web|w_web|w_web_port|pppUsername|pppPassword|action|itfGroup)$/.test(e.name||'')).map(e=>e.name+'/'+String(e.type||e.tagName||'unknown').replace(/[^a-zA-Z0-9_-]/g,'')+(e.disabled?'/disabled':'')+(e.tagName==='SELECT'?'/options'+e.options.length:''));
         const radio=all(f,'wlan_idx'), sel=all(f,'wlanBand2G5GSelect');
         const id=e=>['0','1'].includes(e.value)?e.value:'unknown';
-        const bands=radio.length===1?' | indice radio: '+id(radio[0])+(sel.length===1?' | seletor radio: '+id(sel[0]):''):'';
+        const support=all(f,'Band2G5GSupport');
+        const bands=radio.length===1?' | indice radio: '+id(radio[0])+(sel.length===1?' | seletor radio: '+id(sel[0]):'')+(support.length===1?' | suporte radio: '+(['1','2'].includes(support[0].value)?support[0].value:'unknown'):''):'';
         parts.push(key+': '+names.join(', ')+(controls.length?' | controles: '+controls.join(', '):'')+bands);
       }
     }
@@ -284,23 +271,28 @@
       }
       return result('unknown_wan');
     }
+    if(step==='radioCheck'){
+      const mismatch=checkRadio(form('wifi'),data.band,true);
+      return result(mismatch||'radio_confirmed');
+    }
     if(step==='wifi'||step==='wifiVerify'){
-      const f=form('wifi'), idx=data.band; if(!same(f,'wlan_idx',idx))return bandLink('/admin/wlbasic.asp',idx,f,data.bandProbeAttempted);
+      const f=form('wifi'), idx=data.band;const mismatch=checkRadio(f,idx,true);if(mismatch)return result(mismatch);
       const settings={band:idx==='1'?'10':'75',mode:'0',ssid:data.ssid+(idx==='1'?'_2.4G':'_5G'),chanwid:idx==='1'?'1':'2',chan:idx==='1'?'6':'52'};
       // Do not modify country/regulatory domain, DFS, or unrelated defaults.
       if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
       if(step==='wifiVerify')return result(Object.entries(settings).every(([n,v])=>same(f,n,v))?'verified':'unknown_wifi');
       button(f,'wifi');for(const [n,v] of Object.entries(settings))set(f,n,v);
+      const prepared=checkRadio(f,idx,true);if(prepared)return result(prepared);
       return send(f,'wifi');
     }
     if(step==='security'||step==='securityVerify'){
-      const f=form('security');if(!same(f,'wlan_idx',data.band))return bandLink('/wlwpa.asp',data.band,f,data.bandProbeAttempted);if(!same(f,'wpaSSID','0'))throw Error('band_selection');
+      const f=form('security');const mismatch=checkRadio(f,data.band,false);if(mismatch)return result(mismatch);if(!same(f,'wpaSSID','0'))throw Error('band_selection');
       if(step==='securityVerify'){
         const auth=all(f,'wpaAuth').some(e=>e.value==='psk'&&(e.type!=='radio'||e.checked));
         return result(same(f,'security_method','6')&&auth&&same(f,'pskFormat','0')&&read(f,'pskValue')===data.wifiPassword?'verified':'unknown_security');
       }
       button(f,'security');for(const [n,v] of Object.entries({security_method:'6',wpaAuth:'psk',pskFormat:'0'}))set(f,n,v);
-      set(f,'pskValue',data.wifiPassword,true);return send(f,'security');
+      set(f,'pskValue',data.wifiPassword,true);const prepared=checkRadio(f,data.band,false);if(prepared)return result(prepared);if(!same(f,'wpaSSID','0'))throw Error('band_selection');return send(f,'security');
     }
     if(step==='lan'||step==='lanVerify'){
       const f=form('lan');const settings={uIp:'192.168.200.254',uMask:'255.255.255.0',uDhcpType:'1',dhcpRangeStart:'192.168.200.33',dhcpRangeEnd:'192.168.200.253',ipMaskMode:'0',ulTime:'86400',ipv4landnsmode:'2'};
