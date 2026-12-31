@@ -22,21 +22,33 @@
   function set(f,name,value,requireVisible=false){
     const a=all(f,name);if(!a.length)throw Error('field_'+name);
     if(a.every(e=>e.type==='radio')){
-      const r=a.find(e=>e.value===value&&!e.disabled);
+      const r=a.find(e=>e.value===value&&!e.disabled&&(!requireVisible||visible(e)));
       if(!r)throw Error('option_'+name);
       if(!r.checked)r.click();
       if(!r.checked)throw Error('value_'+name);return;
     }
     if(a.length!==1)throw Error('field_'+name);
     const e=a[0];if(e.disabled||(requireVisible&&!visible(e)))throw Error('inactive_'+name);
-    if(e.type==='checkbox'){if(value!=='on'&&value!=='off')throw Error('option_'+name);if(e.checked!==(value==='on'))e.click();if(e.checked!==(value==='on'))throw Error('value_'+name);return;}
+    if(e.type==='checkbox'){const v=String(value).toLowerCase();if(v!=='on'&&v!=='off')throw Error('option_'+name);if(e.checked!==(v==='on'))e.click();if(e.checked!==(v==='on'))throw Error('value_'+name);return;}
     if(e.tagName==='SELECT'&&![...e.options].some(o=>o.value===value&&!o.disabled))throw Error('option_'+name);
+    if(e.value===value)return;
     e.value=value;
     e.dispatchEvent(new Event('input',{bubbles:true}));
     e.dispatchEvent(new Event('change',{bubbles:true}));
     if(e.value!==value)throw Error('value_'+name);
   }
   function button(f,kind){
+    // Exact control names observed in the real V2802DAC 0.4.0 diagnostic.
+    const names={wan:'applyWan',wanDelete:'rmWan',wifi:'save',security:'save',remote:'set',firewall:'apply'};
+    const name=names[kind];
+    if(name){
+      const mapped=all(f,name);
+      if(mapped.length){
+        const candidates=mapped.filter(e=>visible(e)&&/^(submit|button|image)$/.test(e.type));
+        if(mapped.length!==1||candidates.length!==1)throw Error('button_'+kind);
+        return candidates[0];
+      }
+    }
     const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
     const candidates=[...f.elements].filter(e=>visible(e)&&(/^(submit|button|image)$/.test(e.type))&&words[kind].test((e.value||e.innerText||e.alt||'').trim()));
     if(candidates.length!==1)throw Error('button_'+kind);
@@ -54,7 +66,16 @@
   const block=()=>{premature=true;};
   if(proto){proto.submit=block;if(originalRequestSubmit)proto.requestSubmit=block;document.addEventListener('submit',guard,true);}
   function restore(){if(proto){proto.submit=originalSubmit;if(originalRequestSubmit)proto.requestSubmit=originalRequestSubmit;document.removeEventListener('submit',guard,true);}}
-  function bandLink(path,idx){
+  function bandLink(path,idx,f){
+    const sel=all(f,'wlanBand2G5GSelect');
+    if(sel.length===1&&sel[0].tagName==='SELECT'&&visible(sel[0])){
+      const options=[...sel[0].options].filter(o=>!o.disabled&&(idx==='1'?/^(?:wlan\s*)?2[.,]4\s*(?:g|ghz)(?:\s*\(.*\))?$/i:/^(?:wlan\s*)?5\s*(?:g|ghz)(?:\s*\(.*\))?$/i).test((o.textContent||o.text||'').trim()));
+      if(options.length===1&&sel[0].value!==options[0].value){
+        set(f,'wlanBand2G5GSelect',options[0].value,true);
+        if(premature)throw Error('band_selection');
+        return result('band_selected');
+      }
+    }
     if(typeof document.querySelectorAll!=='function')return result('band_selection');
     const hits=new Set();
     for(const a of document.querySelectorAll('a[href]')){
@@ -64,6 +85,12 @@
     return hits.size===1?{code:'band_path',path:[...hits][0]}:result('band_selection');
   }
   function remoteControls(f){
+    // Exact names confirmed by the real 0.4.0 report; don't change other protocols/IP ACLs.
+    if(['l_web','w_web','w_web_port'].some(n=>all(f,n).length)){
+      const lan=one(f,'l_web'),wan=one(f,'w_web'),port=one(f,'w_web_port');
+      if(lan.type!=='checkbox'||wan.type!=='checkbox'||!['text','number'].includes(port.type)||![lan,wan].every(visible)||!port.getClientRects().length)throw Error('remote_controls');
+      return {lan,wan,port};
+    }
     // Resolve semantically only from an actual HTTP row and exact table headers.
     // No guessed field names or broad checkbox operations.
     const candidates=[];
@@ -107,7 +134,8 @@
       const fs=[...document.forms].filter(f=>{const a=new URL(f.getAttribute('action')||'',location.href);return a.origin===location.origin&&(key==='save'?/^\/boaform\/(?:admin\/)?formMgmCurrToDfConfig$/.test(a.pathname):a.pathname===endpoints[key])});
       for(const f of fs.slice(0,2)){
         const names=[...new Set([...f.elements].map(e=>e.name).filter(n=>typeof n==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(n)))].slice(0,55);
-        parts.push(key+': '+names.join(', '));
+        const controls=[...f.elements].filter(e=>/^(applyWan|rmWan|save|set|apply|lkname|wlanBand2G5GSelect|wlan_idx|l_web|w_web|w_web_port|pppUsername|pppPassword|action|itfGroup)$/.test(e.name||'')).map(e=>e.name+'/'+String(e.type||e.tagName||'unknown').replace(/[^a-zA-Z0-9_-]/g,'')+(e.disabled?'/disabled':'')+(e.tagName==='SELECT'?'/options'+e.options.length:''));
+        parts.push(key+': '+names.join(', ')+(controls.length?' | controles: '+controls.join(', '):''));
       }
     }
     const out=parts.join(' | ').slice(0,1200);
@@ -143,7 +171,7 @@
     }
     if(step==='wanSnapshot'){
       const f=form('wan'),o=wanOptions(f);
-      return o.length===1&&displayInternet(o[0])?{code:'wan_candidate',candidate:o[0].value}:result('wan_candidate_unknown');
+      return {code:o.length===1&&displayInternet(o[0])?'wan_candidate':'wan_candidate_unknown',candidate:o.length===1&&displayInternet(o[0])?o[0].value:'',options:o.map(e=>e.value).slice(0,32)};
     }
     if(step==='wanDelete'||step==='wanDeleteVerify'){
       const f=form('wan'),opts=wanOptions(f);
@@ -175,22 +203,36 @@
       return send(f,'password');
     }
     if(step==='wan'){
-      const f=form('wan');button(f,'wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
+      const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
+      if(typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
+      const action=one(f,'action');if(action.value&&action.value!=='sv')throw Error('hidden_action');
+      // action, itfGroup and encoded credentials are maintained by the original handler.
+      if(all(f,'applyWan').length>1)throw Error('button_wan');
       // Creation only. No deletion, no guessing encoded credentials.
-      for(const [n,v] of Object.entries({lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:data.vlan,vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:'531',action:'sv'})){
+      for(const [n,v] of Object.entries({lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:data.vlan,vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON'})){
         const e=all(f,n);if(e.length===1&&e[0].type==='hidden'&&e[0].value!==v)throw Error('hidden_'+n);set(f,n,v);
       }
       set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
       if(!same(f,'lkname','new')||!same(f,'vid',data.vlan))throw Error('wan_readback');
+      if(action.value&&action.value!=='sv')throw Error('hidden_action');
       return send(f,'wan');
     }
     if(step==='wanVerify'){
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
-      const ok=wanRow(data);
-      return result(ok?'verified':'unknown_wan');
+      if(wanRow(data))return result('verified');
+      const f=form('wan'), options=wanOptions(f), selected=read(f,'lkname');
+      const matches=()=>selected!=='new'&&options.some(o=>o.value===selected)&&read(f,'pppUsername')===data.pppoeUser&&read(f,'vid')===data.vlan&&all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
+      if(matches())return result('verified');
+      const old=Array.isArray(data.wanBefore)?data.wanBefore:[];
+      const ids=options.filter(o=>!old.includes(o.value));
+      if(data.wanSnapshotKnown===true&&ids.length===1&&selected!==ids[0].value){
+        set(f,'lkname',ids[0].value,true);if(premature)throw Error('wan_readback');
+        return result('wan_selected');
+      }
+      return result('unknown_wan');
     }
     if(step==='wifi'||step==='wifiVerify'){
-      const f=form('wifi'), idx=data.band; if(!same(f,'wlan_idx',idx))return bandLink('/admin/wlbasic.asp',idx);
+      const f=form('wifi'), idx=data.band; if(!same(f,'wlan_idx',idx))return bandLink('/admin/wlbasic.asp',idx,f);
       const settings={band:idx==='1'?'10':'75',mode:'0',ssid:data.ssid+(idx==='1'?'_2.4G':'_5G'),chanwid:idx==='1'?'1':'2',chan:idx==='1'?'6':'52'};
       // Do not modify country/regulatory domain, DFS, or unrelated defaults.
       if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
@@ -199,7 +241,7 @@
       return send(f,'wifi');
     }
     if(step==='security'||step==='securityVerify'){
-      const f=form('security');if(!same(f,'wlan_idx',data.band))return bandLink('/wlwpa.asp',data.band);if(!same(f,'wpaSSID','0'))throw Error('band_selection');
+      const f=form('security');if(!same(f,'wlan_idx',data.band))return bandLink('/wlwpa.asp',data.band,f);if(!same(f,'wpaSSID','0'))throw Error('band_selection');
       if(step==='securityVerify'){
         const auth=all(f,'wpaAuth').some(e=>e.value==='psk'&&(e.type!=='radio'||e.checked));
         return result(same(f,'security_method','6')&&auth&&same(f,'pskFormat','0')&&read(f,'pskValue')===data.wifiPassword?'verified':'unknown_security');
@@ -216,5 +258,5 @@
       button(f,'lan');for(const [n,v] of Object.entries(settings))set(f,n,v);return send(f,'lan');
     }
     return result('invalid_step');
-  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls'].includes(m)?m:'dom_error');}finally{restore();}
+  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls','wan_already_matches'].includes(m)?m:'dom_error');}finally{restore();}
 })(STEP_ARG, DATA_ARG)

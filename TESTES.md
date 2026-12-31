@@ -1,6 +1,7 @@
-# CONFIGURE 0.4.0-lab — resultados
-- TypeScript: OK. Vite e geração de assets Android: OK.
-- 15 testes Node: OK. Cobrem login/captcha, troca de senha, WAN, validação de banda/região e DHCP, diagnóstico sem credenciais, seleção da WAN original, salvamento protegido, gerenciamento HTTP condicionado, verificação da versão da ponte e testes estruturais anteriores.
-- Smoke test atualizado para botão sempre visível, PWA impedida de automatizar e ponte simulada confirmando 0.4.0. Ambiente local sem binário Chromium; este teste não foi executado e será executado pelo CI.
-- Gradle e SDK ausentes; compilação Java/APK pendente no CI.
-- ONT física: nenhum POST efetuado nesta sessão. A 0.3.0 não ofereceu ao técnico o botão de automação. A causa exata não foi reproduzida: a condição de renderização e a ausência de diagnóstico foram corrigidas. O motor completo permanece experimental.
+# CONFIGURE 0.4.1-lab — resultados
+- Na ONT real com 0.4.0: login de fábrica, troca de senha e login com nova senha confirmados pelo técnico; relatório estrutural retornou nomes reais dos campos. WAN interrompida antes de envio em button_wan; demais etapas pendentes. Não é necessário repetir reset para este estado.
+- Corrigidos seletores pelos nomes observados (applyWan, rmWan, save, apply, set, l_web, w_web, w_web_port); seleção de banda condicional; verificação WAN por leitura da opção criada quando identificável e retomada sem troca de senha.
+- TypeScript, Vite, assets Android: OK.
+- 18 testes Node de fixtures/estrutura: OK, incluindo regressão com applyWan e rmWan concorrentes, nomes reais remotos e save WLAN.
+- Smoke test completo e compilação Java/APK ainda dependem do GitHub Actions; SDK, Gradle e Chromium efetivo não presentes no ambiente local.
+- Nenhum POST executado no equipamento pela 0.4.1. A WAN original não será excluída sem evidência da identidade. As demais etapas precisam passar no equipamento real.

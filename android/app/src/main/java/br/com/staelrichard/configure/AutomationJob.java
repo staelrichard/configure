@@ -13,7 +13,7 @@ final class AutomationJob {
                 String v=p.optString(k); if(v.trim().isEmpty() || v.length()>128 || v.indexOf('\n')>=0 || v.indexOf('\r')>=0) return false;
             }
             String n=p.optString("newPassword");
-            return n.length()>=8 && !n.equals(p.optString("adminPassword"));
+            return p.optBoolean("resumeAfterLogin",false) ? n.equals(p.optString("adminPassword")) : n.length()>=8 && !n.equals(p.optString("adminPassword"));
         } catch(Exception e){return false;}
     }
     static synchronized boolean put(JSONObject p){if(pending!=null||!valid(p))return false;pending=p;return true;}

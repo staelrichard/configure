@@ -1,18 +1,24 @@
-# CONFIGURE Android 0.4.0-lab · VSOL V2802DAC
+# CONFIGURE Android 0.4.1-lab · VSOL V2802DAC
 
-Atualização para hardware V4.2G, firmware de referência V3.2.00-250212. Corrige a opção de automação que podia sumir: a ação é sempre exibida na revisão de equipamento compatível, independentemente do momento de inicialização da ponte. O motor só inicia quando o APK confirma a versão 0.4.0. Há um fallback local para WebView sem WEB_MESSAGE_LISTENER; a WebView da ONT nunca recebe a ponte.
+Correção do teste físico 0.4.0: login de fábrica, troca de senha e login com nova senha confirmados pelo técnico; a WAN foi interrompida antes do envio no código button_wan. Atualização para hardware V4.2G, firmware de referência V3.2.00-250212. Corrige a opção de automação que podia sumir: a ação é sempre exibida na revisão de equipamento compatível, independentemente do momento de inicialização da ponte. O motor só inicia quando o APK confirma a versão 0.4.1. Há um fallback local para WebView sem WEB_MESSAGE_LISTENER; a WebView da ONT nunca recebe a ponte.
 
 ## Atualizar o mesmo GitHub
 
 No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.4.0 também no celular.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.4.1 também no celular.
+
+## Retomar o teste interrompido no button_wan
+
+Não resete a ONT. A senha administrativa já foi alterada. Mantenha o IP de fábrica (192.168.1.1), conecte ao Wi-Fi de fábrica e use os mesmos dados PPPoE/VLAN/SSID de teste. No motor Android 0.4.1 marque **Retomar após troca de senha confirmada (WAN ainda não enviada)**. Informe a senha administrativa nova (agora atual). O app pula troca de senha e faz apenas novo login com captcha, diagnóstico e tentativa WAN em diante. Não use este modo se um POST de WAN já tiver sido enviado com resultado incerto.
+
+A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e segurança), apply (firewall), set (remoto) e l_web/w_web/w_web_port. Não força action ou itfGroup escondidos; preserva a lógica original do firmware. A seleção de banda pode utilizar wlanBand2G5GSelect quando for seletor visível com opção textual inequívoca; se disparar submissão não esperada, para. O diagnóstico inclui tipos e contagem de opções, sem valores. A remoção da WAN original continua condicionada à identificação inequívoca da conexão. Não repita gravação sem confirmar estado.
 
 ## Rodada única de bancada
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
 2. CONFIGURE → Nova configuração → VSOL 2802 (V2802DAC) → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.4.0 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+3. A nova tela deve mostrar **Motor Android 0.4.1 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Informe credenciais administrativas e nova senha. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). Digite somente os captchas na tela integrada e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, reconecte o Android às redes configuradas e retorne à sessão pelo botão de reconexão. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.
@@ -31,7 +37,7 @@ Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifa
 - A WebView da ONT é local, sem ponte JS nativa, HTTPS externos ou acesso a arquivos; foi vinculada à rede Wi-Fi para o teste. Credenciais em memória, não armazenadas em histórico ou relatório. Se o processo for encerrado, a execução se perde e não deve ser refeita sem conferir o estado.
 
 ### Verificação
-Versão web e 15 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. Nenhum comando 0.4.0 foi testado na ONT física; o mapeamento de WAN original, seleção da banda, remoto e salvamento foi implementado sob verificações condicionais baseadas no formulário real, não confirmado operacionalmente.
+Versão web e 18 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. Nenhum comando 0.4.1 foi testado na ONT física; o mapeamento de WAN original, seleção da banda, remoto e salvamento foi implementado sob verificações condicionais baseadas no formulário real, não confirmado operacionalmente.
 
 ### Compilação local (opcional)
 Node 22+, JDK 17, Gradle 8.9, SDK Android 35 e Build Tools 35.0.0:

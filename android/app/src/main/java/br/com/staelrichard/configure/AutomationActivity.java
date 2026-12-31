@@ -38,7 +38,9 @@ public final class AutomationActivity extends Activity {
     private final String[] scanPaths={"/net_eth_links.asp","/admin/wlbasic.asp","/wlwpa.asp","/net_dhcpd.asp","/secu_firewall_level.asp","/rmtacc.asp"};
     private final String[] finalOps={"wanVerify","lanVerify","wifiVerify","securityVerify","wifiVerify","securityVerify"};
     private final StringBuilder diagnostics=new StringBuilder();
-    private int scanIndex=0,finalIndex=0,bandNavigation=0;
+    private int scanIndex=0,finalIndex=0,bandNavigation=0,wanSelection=0;
+    private JSONArray wanBefore=new JSONArray();
+    private boolean wanSnapshotKnown=false,resumeAfterLogin=false;
     private String originalWan="",newWan="",savePath="",reconnectOp="";
     private boolean deleteRequested=false,saveRequested=false,remoteRequested=false;
     private boolean scanActive=false;
@@ -65,6 +67,8 @@ public final class AutomationActivity extends Activity {
         for(int i=0;i<ids.length;i++){states[i]="pending";messages[i]="Não executada.";}
         job=AutomationJob.take();
         if(!AutomationJob.valid(job)){finish();return;}
+        resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
+        if(resumeAfterLogin){current=2;states[0]="cancelled";messages[0]="Retomada: login de fábrica não repetido.";states[1]="cancelled";messages[1]="Retomada: senha administrativa não será alterada.";}
         deleteRequested=job.optBoolean("deleteOriginal",false);saveRequested=job.optBoolean("saveDefault",false);remoteRequested=job.optBoolean("remoteLab",false);
         try(InputStream input=getAssets().open("vsol.js");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;while((n=input.read(buf))!=-1)out.write(buf,0,n);
@@ -135,7 +139,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.0 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.4.1 · "+(finished?"Execução encerrada":labels[current]));
         StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }
@@ -146,11 +150,11 @@ public final class AutomationActivity extends Activity {
         if(outcome!=null){diagnostics.append(scanPaths[scanIndex]).append(": ").append(outcome).append(" | ");scanIndex++;}
         if(scanIndex<scanPaths.length){load("inspect",scanPaths[scanIndex],"scan");return;}
         scanActive=false;states[12]="done";messages[12]=diagnostics.length()>0?diagnostics.substring(0,Math.min(2500,diagnostics.length())):"Sem formulários encontrados.";
-        current=3;load(deleteRequested?"wanSnapshot":"wan",path("wan"),"prepare");
+        current=3;load("wanSnapshot",path("wan"),"prepare");
     }
     private void load(String op,String path,String nextPhase){
         if(finished)return;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
-        operation=op;phase=nextPhase;bandNavigation=0;mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+        operation=op;phase=nextPhase;bandNavigation=0;wanSelection=0;mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
         web.loadUrl("http://"+ip+path);
     }
     private String path(String op){
@@ -181,7 +185,7 @@ public final class AutomationActivity extends Activity {
                     if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
                     if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
                     if(current==7){operation="lanVerify";load(operation,path(operation),"verify");return;}
-                    states[1]="done";messages[1]="Nova senha autenticada.";mark("done","Sessão autenticada após a troca.");current=12;scanActive=true;scanIndex=0;scanNext(null);return;
+                    if(!resumeAfterLogin){states[1]="done";messages[1]="Nova senha autenticada.";}mark("done",resumeAfterLogin?"Sessão autenticada com senha atual, sem nova troca.":"Sessão autenticada após a troca.");current=12;scanActive=true;scanIndex=0;scanNext(null);return;
                 }
                 stop("login_response","Resposta de login não reconhecida. Verifique o código/credencial e o estado da ONT.");return;
             }
@@ -206,7 +210,7 @@ public final class AutomationActivity extends Activity {
         JSONObject d=new JSONObject();
         if(op.startsWith("login")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(current==0?"adminPassword":"newPassword"));}
         if(op.equals("password")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));}
-        if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
+        if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
         if(op.startsWith("wifi")){d.put("band",(current==4||(current==13&&finalIndex==2))?"1":"0");d.put("ssid",job.getString("ssid"));}
         if(op.startsWith("security")){d.put("band",(current==5||(current==13&&finalIndex==3))?"1":"0");d.put("wifiPassword",job.getString("wifiPassword"));}
         if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
@@ -222,15 +226,24 @@ public final class AutomationActivity extends Activity {
                 if(finished||seq!=generation)return;processing=false;
                 try{
                     JSONObject response=new JSONObject(raw);String code=response.optString("code");
-                    if(scanActive){String fields=response.optString("fields");if(!fields.matches("[A-Za-z0-9_:, |áéíóúãõçA-Z .-]{0,1200}"))fields="Estrutura não reconhecida";scanNext(fields.isEmpty()?"Sem estrutura reconhecida":fields);return;}
+                    if(scanActive){String fields=response.optString("fields");if(!fields.matches("[A-Za-z0-9_:, |/áéíóúãõçA-Z .-]{0,1200}"))fields="Estrutura não reconhecida";scanNext(fields.isEmpty()?"Sem estrutura reconhecida":fields);return;}
                     if(op.equals("wanSnapshot")){
+                        JSONArray options=response.optJSONArray("options");wanSnapshotKnown=options!=null&&options.length()<=32;
+                        if(wanSnapshotKnown){for(int i=0;i<options.length();i++){String opt=options.optString(i);if(!opt.matches("[A-Za-z0-9_.-]{1,64}")){wanSnapshotKnown=false;break;}wanBefore.put(opt);}}
                         if(code.equals("wan_candidate")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}"))originalWan=response.optString("candidate");
-                        else{states[11]="cancelled";messages[11]="WAN original não identificada sem ambiguidade; não será removida.";}
+                        else if(deleteRequested){states[11]="cancelled";messages[11]="WAN original não identificada sem ambiguidade; não será removida.";}
                         load("wan",path("wan"),"prepare");return;
                     }
                     if(op.equals("wanDeletePlan")){
                         if(code.equals("wan_delete_ready")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}")&&!response.optString("candidate").equals(originalWan)){newWan=response.optString("candidate");load("wanDelete",path("wanDelete"),"prepare");return;}
                         mark("cancelled","Identidade da WAN original/nova não confirmada; sem exclusão.");current=4;load("wifi",path("wifi"),"prepare");return;
+                    }
+                    if(code.equals("band_selected")||code.equals("wan_selected")){
+                        if(code.equals("band_selected")?++bandNavigation>1:++wanSelection>1){stop(code,"Seleção não confirmada; não será repetida.");return;}
+                        handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+                        final int nav=activeNavigation,gen=generation;
+                        handler.postDelayed(()->{if(!finished&&!processing&&generation==gen&&activeNavigation==nav)loaded(web.getUrl());},950);
+                        return;
                     }
                     if(code.equals("band_path")){
                         String b=response.optString("path");

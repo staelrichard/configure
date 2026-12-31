@@ -100,3 +100,24 @@ test('Acesso remoto exige linha HTTP, cabeçalhos LAN/WAN e porta inequívocos',
  const bad=fixture('/boaform/formSAC',{csrftoken:'test'},'Apply Changes');bad.form.querySelectorAll=()=>[]
  assert.equal(bad.run('remote',{}),'remote_controls');assert.equal(bad.clicks(),0)
 })
+test('Control names observed on real ONT override ambiguous button labels; never click rmWan for create',()=>{
+ const fields={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:'100',vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:{value:'0',type:'hidden'},action:{value:'',type:'hidden'},encodePppUserName:{value:'',type:'hidden'},encodePppPassword:{value:'',type:'hidden'},pppUsername:'',pppPassword:{value:'',type:'password'},csrftoken:'test'}
+ const f=fixture('/boaform/admin/formEthernet',fields,'Aplicar alterações WAN');const apply=f.list.at(-1);apply.name='applyWan'
+ let deleted=0;f.list.push({name:'rmWan',type:'button',value:'Aplicar mudanças',getClientRects:()=>[{}],click(){deleted++}})
+ assert.equal(f.run('wan',{pppoeUser:'test-user',pppoePassword:'sample-password',vlan:'200'}),'submitted')
+ assert.equal(f.clicks(),1);assert.equal(deleted,0);assert.equal(f.list.find(e=>e.name==='action').value,'');assert.equal(f.list.find(e=>e.name==='itfGroup').value,'0')
+ const bad=fixture('/boaform/admin/formEthernet',fields,'Aplicar');bad.list.at(-1).name='applyWan';bad.list.at(-1).disabled=true
+ assert.equal(bad.run('wan',{pppoeUser:'test-user',pppoePassword:'sample-password',vlan:'200'}),'button_wan');assert.equal(bad.clicks(),0)
+})
+test('Real formSAC names: set only l_web, w_web and w_web_port',()=>{
+ const f=fixture('/boaform/formSAC',{l_web:{value:'ON',type:'checkbox'},w_web:{value:'ON',type:'checkbox'},w_web_port:'80',l_telnet:{value:'ON',type:'checkbox'},csrftoken:'test'},'Aplicar acesso');f.list.at(-1).name='set'
+ for(const e of f.list.filter(e=>e.type==='checkbox')){e.checked=false;e.click=()=>{e.checked=!e.checked}}
+ assert.equal(f.run('remote',{}),'submitted');assert.equal(f.clicks(),1);assert.equal(f.list.find(e=>e.name==='w_web_port').value,'8080')
+ assert.equal(f.list.find(e=>e.name==='l_telnet').checked,false)
+ assert.equal(f.run('remoteVerify',{}),'verified')
+})
+test('Real save control name accepted for WLAN security, without relying on the displayed label',()=>{
+ const f=fixture('/boaform/admin/formWlEncrypt',{wlan_idx:'1',wpaSSID:'0',security_method:'0',wpaAuth:'psk',pskFormat:'0',pskValue:{value:'',type:'password'},csrftoken:'test'},'Salvar alterações WLAN')
+ f.list.at(-1).name='save'
+ assert.equal(f.run('security',{band:'1',wifiPassword:'test-password'}),'submitted');assert.equal(f.clicks(),1)
+})
