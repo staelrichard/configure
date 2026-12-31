@@ -53,3 +53,14 @@ test('Roteiro manual: endereços separados, DHCP sem conflito, nomes previstos',
  assert.ok(raw.includes('Rede_5G')&&raw.includes('Rede_2.4G')&&raw.includes('192.168.200.253'))
  assert.ok(!raw.includes('privada'))
 })
+test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
+ globalThis.window={}
+ const n=await load('src/services/native.ts')
+ let calls=0
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.0-lab',automation:true,transport:'web-message'})}))}}
+ const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
+ assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
+ window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
+ assert.equal((await n.getNativeInfo(0)).available,false)
+ delete globalThis.window
+})

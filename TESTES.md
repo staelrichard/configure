@@ -1,9 +1,6 @@
-# CONFIGURE 0.3.0-lab — verificação
-
-- TypeScript e build Vite / assets Android: OK.
-- Testes Node do motor de formulários com fixtures fictícias: login/captcha, bloqueio de origem, endpoint, token/campo oculto, troca de senha, seleção de banda/região, DHCP, WAN sem exclusão.
-- Testes estruturais: perfil, ponte simulada, CSP e roteiro manual.
-- Chromium local indisponível (binário ausente); smoke test de interface será executado pelo workflow.
-- Gradle/SDK ausentes no ambiente local; APK e Activity Java ainda precisam compilar no GitHub.
-- Teste físico 0.3.0 não realizado. Em 0.2.1 o técnico confirmou GET 302 e abertura do login, não a execução automatizada.
-- Persistência após reinício e salvar padrão, remoção de WAN original e gerenciamento remoto: não implementados.
+# CONFIGURE 0.4.0-lab — resultados
+- TypeScript: OK. Vite e geração de assets Android: OK.
+- 15 testes Node: OK. Cobrem login/captcha, troca de senha, WAN, validação de banda/região e DHCP, diagnóstico sem credenciais, seleção da WAN original, salvamento protegido, gerenciamento HTTP condicionado, verificação da versão da ponte e testes estruturais anteriores.
+- Smoke test atualizado para botão sempre visível, PWA impedida de automatizar e ponte simulada confirmando 0.4.0. Ambiente local sem binário Chromium; este teste não foi executado e será executado pelo CI.
+- Gradle e SDK ausentes; compilação Java/APK pendente no CI.
+- ONT física: nenhum POST efetuado nesta sessão. A 0.3.0 não ofereceu ao técnico o botão de automação. A causa exata não foi reproduzida: a condição de renderização e a ausência de diagnóstico foram corrigidas. O motor completo permanece experimental.

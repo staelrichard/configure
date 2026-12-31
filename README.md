@@ -1,39 +1,44 @@
-# CONFIGURE · Android · 0.3.0-lab
+# CONFIGURE Android 0.4.0-lab · VSOL V2802DAC
 
-Atualização experimental do CONFIGURE para VSOL V2802DAC HW V4.2G, firmware de referência V3.2.00-250212. A versão 0.2.1 já teve o GET de conectividade e o acesso manual validados pelo técnico na ONT física (HTTP 302). Nesta versão, a execução automatizada está implementada como **tentativa conservadora em bancada**: sessão WebView própria, campos e ações reais, captcha humano e leitura posterior. Não é configuração integral validada em hardware.
+Atualização para hardware V4.2G, firmware de referência V3.2.00-250212. Corrige a opção de automação que podia sumir: a ação é sempre exibida na revisão de equipamento compatível, independentemente do momento de inicialização da ponte. O motor só inicia quando o APK confirma a versão 0.4.0. Há um fallback local para WebView sem WEB_MESSAGE_LISTENER; a WebView da ONT nunca recebe a ponte.
 
-## Atualizar o repositório existente
+## Atualizar o mesmo GitHub
 
-No repositório staelrichard/configure, branch main, substitua o conteúdo de src/, android/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md pelos deste pacote. A pasta scripts/ é fornecida também. Não envie o ZIP inteiro como um único arquivo nem crie uma pasta configure-android dentro da raiz. O workflow .github/workflows/android.yml acompanha a correção setup-android@v4; se o arquivo existente já tiver v4, não precisa recriá-lo. A dist/ pode ser reconstruída pelo CI e não é necessária para o APK. Preserve outros arquivos do repositório e a configuração Pages existente.
+No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Depois de fazer commit, abra Actions → CONFIGURE Android (bancada). Aguarde o build e baixe o artifact CONFIGURE-Android-bancada; extraia app-debug.apk. O GitHub pode gerar uma nova chave debug a cada compilação, então pode ser necessário desinstalar a versão anterior (apaga dados locais). Não use uma chave debug para distribuição.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.4.0 também no celular.
 
-## Teste físico
+## Rodada única de bancada
 
-1. Mantenha a ONT autorizada, resetada, sem conexão à rede de clientes, conecte o Android ao Wi-Fi de fábrica e mantenha a conexão mesmo sem Internet.
-2. CONFIGURE → Nova configuração → VSOL 2802 → informe PPPoE, VLAN, SSID base e senha Wi-Fi de teste.
-3. Revise e confirme conexão. Pressione **Configurar ONT**, não o roteiro manual nem Verificar disponibilidade.
-4. Informe a credencial administrativa atual e nova senha de teste. Confirme explicitamente a autorização para gravar. Pressione **Configurar ONT (experimental)**.
-5. Quando a tela integrada mostrar o captcha, digite somente o código e toque **Enviar código e continuar**. Após a troca de senha, a ONT exige novo login/captcha. O app tenta preencher e enviar os formulários, usando os handlers do firmware. Não preencha os outros campos manualmente.
-6. Em caso de perda de conexão depois de LAN, reconecte o Wi-Fi pelo Android, volte ao CONFIGURE e pressione **Já reconectei — testar novo IP**. Se a conexão for perdida em outra etapa, a execução para com estado desconhecido. Não reinicie a automação nem resete o equipamento sem verificar o estado atual.
-7. Em caso de pausa/erro, pressione **Encerrar e salvar relatório** e copie o relatório sem credenciais ou envie ao desenvolvedor o nome da etapa e código entre colchetes.
+1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
+2. CONFIGURE → Nova configuração → VSOL 2802 (V2802DAC) → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
+3. A nova tela deve mostrar **Motor Android 0.4.0 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+4. Informe credenciais administrativas e nova senha. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
+5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). Digite somente os captchas na tela integrada e use Enviar código e continuar. Não altere campos da ONT manualmente.
+6. Se perder conexão Wi-Fi/LAN após envio, reconecte o Android às redes configuradas e retorne à sessão pelo botão de reconexão. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.
+7. Se a rotina parar, anote a etapa e o código. Encerrar e salvar relatório → Copiar relatório sem credenciais. Prints funcionam nas telas locais e no relatório nativo encerrado; a tela de execução/credenciais da ONT continua protegida. Não fotografe senhas ou identificadores de clientes. Não repita a execução nem resete antes de verificar o estado.
 
-## Motor e limites
-- Login e troca de senha: o aplicativo usa inputs visíveis mapeados e clica no controle original após preencher; o firmware cuida da codificação. Captcha permanece humano; nova autenticação confirma a troca quando o caminho de retorno coincide com o registrado.
-- WAN: tenta criar conexão nova apenas; usa formulário original com campos conhecidos e requer leitura posterior com usuário, VLAN e PPPoE na mesma linha. Não exclui WAN antiga, não faz tentativa de adivinhar codificação.
-- Wi-Fi: tenta 2.4 GHz e 5 GHz somente se a página já estiver com o índice correto. A seleção de banda não está validada; para se não corresponder. Exige domínio regulatório reconhecido, não muda região nem DFS. Segurança exige leitura posterior, podendo parar com senha mascarada.
-- LAN: .254, máscara /24, pool .33–.253 intencionalmente exclui o roteador, diferente do fim .254 observado. Após a alteração, exige reconexão e novo login antes de confirmar a LAN.
-- Salvar padrão/reiniciar e validação após reboot: bloqueados; caminho completo do formulário ainda não mapeado. Não habilita gerenciamento remoto, não exclui WAN de fábrica e não restaura configurações.
-- Uma resposta HTTP, clique em botão ou redirecionamento de WAN não prova persistência. A tela distingue etapas confirmadas de estados desconhecidos. Não repete POST automaticamente; relatórios incompletos não significam que nenhuma alteração ocorreu.
-- Seletores exatos, ações, valores e caminho de retorno dependem do firmware; um formulário incompatível interrompe a sequência. O motor não foi testado na ONT física nesta versão. Não há promessa de automação ponta a ponta.
-- UIs isoladas: WebView da ONT não expõe ponte nativa e permite somente o IP selecionado. Wi-Fi explicitamente escolhido, HTTP local sem criptografia; usar rede de bancada. Dados ficam em memória, não em histórico, intents ou logs. Process death perde a execução e exige verificar o estado; não há retomada automática. 
-- A região, canais e largura devem respeitar configuração regulamentar local; use apenas bancada autorizada. 
+## Implementação experimental — condições de segurança
 
-## Compilar em computador
-Node 22+, JDK 17, Gradle 8.9, SDK Android 35, Build Tools 35.0.0:
+- Login, troca de senha e novo login usam página real, controles conhecidos e handlers do firmware. O código variável do login é humano. Sessão só reconhece os caminhos mapeados.
+- Depois do login, faz GET estrutural de WAN, WLAN, segurança, DHCP, firewall e remoto; registra somente nomes de campos das ações esperadas, nunca valores ou HTML. O relatório ajuda a corrigir seletor incompatível sem repetir o mapeamento manual.
+- Cria WAN, verifica linha contendo PPPoE, usuário e VLAN. Exclusão opcional da WAN original: apenas se havia uma única conexão INTERNET inequívoca antes da criação, a nova WAN estiver conferida, e o controle original de exclusão existir. Não exclui TR069, VOIP, IPTV ou gerenciamento. Verifica novamente após exclusão. Não inventa valor action de exclusão.
+- Wi-Fi 2.4/5 GHz: seleciona banda somente se o índice já coincidir ou existir link GET real para o índice exato no formulário, e não muda domínio regulatório. Segurança deve ser lida depois. Se a senha vier mascarada, resultado desconhecido e pausa. Reconecta se a rede for perdida após gravação.
+- DHCP .33 a .253 para não entregar .254 (IP do roteador). Confirma novo endereço após reconectar.
+- Remoto opcional: tenta HTTP LAN/WAN e porta 8080 somente quando identifica linha HTTP, colunas LAN/WAN e único campo de porta por cabeçalho ou rótulo exato no formulário formSAC. Verifica antes de tentar baixar o firewall para nível 0. Isso altera proteção da rede; a opção fica desligada por padrão e é só bancada isolada. Nunca abre outros protocolos. Se os controles divergirem, para; pode ter havido alteração parcial.
+- Salvar como padrão opcional: procura o link real “Arquivo de Configuração” no dashboard; segue somente caminho .asp local válido. Exige POST formMgmCurrToDfConfig e botão exato “Salvar como o Padrão”; nunca usa “Cancelar padrão” ou restauração. Depois da solicitação aguarda reconexão, novo login e verifica WAN, LAN, Wi-Fi/segurança e remoto (se escolhido). A leitura posterior não comprova por si só que houve reboot.
+- Quando os formulários não forem reconhecidos, o motor interrompe ou pula apenas uma função opcional não identificada; não repete POST às cegas. Não confundir execução solicitada com gravação confirmada. Alterações anteriores não são desfeitas automaticamente.
+- A WebView da ONT é local, sem ponte JS nativa, HTTPS externos ou acesso a arquivos; foi vinculada à rede Wi-Fi para o teste. Credenciais em memória, não armazenadas em histórico ou relatório. Se o processo for encerrado, a execução se perde e não deve ser refeita sem conferir o estado.
+
+### Verificação
+Versão web e 15 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. Nenhum comando 0.4.0 foi testado na ONT física; o mapeamento de WAN original, seleção da banda, remoto e salvamento foi implementado sob verificações condicionais baseadas no formulário real, não confirmado operacionalmente.
+
+### Compilação local (opcional)
+Node 22+, JDK 17, Gradle 8.9, SDK Android 35 e Build Tools 35.0.0:
 ```sh
 npm ci
 npm run android:prepare
+npx playwright install chromium
+npm test
 gradle -p android :app:assembleDebug
 ```
-Para testes: npx playwright install chromium; npm test. A interface PWA não possui acesso ao motor nativo.

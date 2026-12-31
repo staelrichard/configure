@@ -31,10 +31,17 @@ import java.util.Collections;
 
 public final class AutomationActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final String[] ids={"login","password","relogin","wan","wifi2","security2","lan","reconnect","wifi5","security5","save"};
-    private final String[] labels={"Login de fábrica","Troca de senha administrativa","Login com nova senha","WAN PPPoE / VLAN","Wi-Fi 2.4 GHz","Segurança 2.4 GHz","LAN / DHCP","Reconexão ao novo IP","Wi-Fi 5 GHz","Segurança 5 GHz","Salvar padrão / reiniciar"};
+    private final String[] ids={"login","password","relogin","wan","wifi2","security2","lan","reconnect","wifi5","security5","save","wanDelete","diagnostics","final","remote","firewall"};
+    private final String[] labels={"Login de fábrica","Troca de senha administrativa","Login com nova senha","WAN PPPoE / VLAN","Wi-Fi 2.4 GHz","Segurança 2.4 GHz","LAN / DHCP","Reconexão ao novo IP","Wi-Fi 5 GHz","Segurança 5 GHz","Salvar padrão / reiniciar","Remoção da WAN original","Mapeamento estrutural","Validação após reconexão","HTTP remoto de bancada","Firewall de bancada"};
     private final String[] states=new String[ids.length], messages=new String[ids.length];
     private JSONObject job;
+    private final String[] scanPaths={"/net_eth_links.asp","/admin/wlbasic.asp","/wlwpa.asp","/net_dhcpd.asp","/secu_firewall_level.asp","/rmtacc.asp"};
+    private final String[] finalOps={"wanVerify","lanVerify","wifiVerify","securityVerify","wifiVerify","securityVerify"};
+    private final StringBuilder diagnostics=new StringBuilder();
+    private int scanIndex=0,finalIndex=0,bandNavigation=0;
+    private String originalWan="",newWan="",savePath="",reconnectOp="";
+    private boolean deleteRequested=false,saveRequested=false,remoteRequested=false;
+    private boolean scanActive=false;
     private String script,ip="192.168.1.1",phase="",operation="";
     private int current=0, generation=0, activeNavigation=0, submittedFromNav=-1;
     private boolean processing=false, finished=false, changed=false, bound=false, waitingCaptcha=false, waitingReconnect=false;
@@ -45,7 +52,10 @@ public final class AutomationActivity extends Activity {
     private Network previousNetwork;
     private final Runnable timeout=()->{
         if(finished)return;
-        if(current==6 && (phase.equals("response")||phase.equals("verify")))pauseReconnect(true);
+        if(scanActive){scanNext("Sem resposta");return;}
+        if(current==10&&phase.equals("response")){pauseReboot();return;}
+        if(current==6 && phase.equals("response"))pauseReconnect(true);
+        else if(isWifiWrite())pauseWifi();
         else stop("timeout","Tempo esgotado. A gravação pode ter ocorrido; não será repetida.");
     };
     @Override public void onCreate(Bundle saved){
@@ -55,6 +65,7 @@ public final class AutomationActivity extends Activity {
         for(int i=0;i<ids.length;i++){states[i]="pending";messages[i]="Não executada.";}
         job=AutomationJob.take();
         if(!AutomationJob.valid(job)){finish();return;}
+        deleteRequested=job.optBoolean("deleteOriginal",false);saveRequested=job.optBoolean("saveDefault",false);remoteRequested=job.optBoolean("remoteLab",false);
         try(InputStream input=getAssets().open("vsol.js");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buf=new byte[4096];int n;while((n=input.read(buf))!=-1)out.write(buf,0,n);
             script=new String(out.toByteArray(),StandardCharsets.UTF_8);
@@ -64,7 +75,7 @@ public final class AutomationActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(12,12,12,12);
         root.setBackgroundColor(Color.rgb(16,27,44));
         title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(19);root.addView(title);
-        log=new TextView(this);log.setTextColor(Color.LTGRAY);log.setTextSize(13);log.setTextIsSelectable(true);root.addView(log);
+        log=new TextView(this);log.setTextColor(Color.LTGRAY);log.setTextSize(13);log.setTextIsSelectable(true);log.setMaxLines(8);log.setVerticalScrollBarEnabled(true);log.setMovementMethod(new android.text.method.ScrollingMovementMethod());root.addView(log);
         action=new Button(this);action.setVisibility(android.view.View.GONE);root.addView(action);
         exit=new Button(this);exit.setText("Interromper e registrar");exit.setOnClickListener(v->{if(!finished)stop("cancelled","Execução interrompida pelo técnico; gravações anteriores não são desfeitas.");else returnResult();});root.addView(exit);
         web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
@@ -81,7 +92,9 @@ public final class AutomationActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result){result.confirm();return true;}
-            @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result){result.cancel();stop("confirmation","Firmware solicitou confirmação adicional. Nenhuma confirmação automática foi dada.");return true;}
+            @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result){String m=message==null?"":message.toLowerCase(java.util.Locale.ROOT);
+                if(!finished&&allowed(Uri.parse(url))&&phase.equals("response")&&((current==11&&deleteRequested&&operation.equals("wanDelete")&&m.matches("(?s).*(excluir|delete|remover).*"))||(current==10&&saveRequested&&operation.equals("save")&&m.matches("(?s).*(padrão|default).*")))){result.confirm();return true;}
+                result.cancel();stop("confirmation","Firmware solicitou confirmação adicional. Nenhuma confirmação automática foi dada.");return true;}
         });
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !allowed(r.getUrl());}
@@ -93,14 +106,15 @@ public final class AutomationActivity extends Activity {
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){activeNavigation++;if(!allowed(Uri.parse(url)))stop("origin","Navegação fora do endereço permitido.");}
             @Override public void onPageFinished(WebView v,String url){
                 if(finished||waitingReconnect||processing||waitingCaptcha||!url.equals(v.getUrl())||!allowed(Uri.parse(url)))return;
+                if(scanActive&&!scanPaths[scanIndex].equals(Uri.parse(url).getPath())&&!"/admin/login.asp".equals(Uri.parse(url).getPath())&&!"/mobile/login_mobile.asp".equals(Uri.parse(url).getPath()))return;
                 handler.removeCallbacks(timeout);final int nav=activeNavigation;handler.postDelayed(()->{if(!finished&&!waitingCaptcha&&!waitingReconnect&&!processing&&nav==activeNavigation&&url.equals(web.getUrl()))loaded(url);},350);
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){
                 if(!r.isForMainFrame()||finished||waitingReconnect)return;
-                if(current==6&&phase.equals("response"))pauseReconnect(true);else stop("network","A página não respondeu. A operação não será repetida automaticamente.");
+                if(scanActive){if(scanPaths[scanIndex].equals(r.getUrl().getPath()))scanNext("Falha de acesso");return;}if(current==10&&phase.equals("response"))pauseReboot();else if(current==6&&phase.equals("response"))pauseReconnect(true);else if(isWifiWrite())pauseWifi();else stop("network","A página não respondeu. A operação não será repetida automaticamente.");
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
-                if(r.isForMainFrame()&&!finished&&!waitingReconnect)stop("http_"+response.getStatusCode(),"Resposta HTTP de erro; etapa interrompida.");
+                if(r.isForMainFrame()&&!finished&&!waitingReconnect){if(scanActive){if(scanPaths[scanIndex].equals(r.getUrl().getPath()))scanNext("HTTP "+response.getStatusCode());}else stop("http_"+response.getStatusCode(),"Resposta HTTP de erro; etapa interrompida.");}
             }
         });
         if(!bindWifi()){stop("wifi","Conecte-se exclusivamente ao Wi-Fi da ONT de bancada.");return;}
@@ -121,14 +135,22 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.3.0 · "+(finished?"Execução encerrada":labels[current]));
-        StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(messages[i]).append("\n");}
+        title.setText("CONFIGURE 0.4.0 · "+(finished?"Execução encerrada":labels[current]));
+        StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }
     private void mark(String state,String msg){states[current]=state;messages[current]=msg;show();}
+    private boolean isWifiWrite(){return (current==4||current==5||current==8||current==9)&&phase.equals("response");}
+    private void scanNext(String outcome){
+        if(!scanActive||finished)return;
+        if(outcome!=null){diagnostics.append(scanPaths[scanIndex]).append(": ").append(outcome).append(" | ");scanIndex++;}
+        if(scanIndex<scanPaths.length){load("inspect",scanPaths[scanIndex],"scan");return;}
+        scanActive=false;states[12]="done";messages[12]=diagnostics.length()>0?diagnostics.substring(0,Math.min(2500,diagnostics.length())):"Sem formulários encontrados.";
+        current=3;load(deleteRequested?"wanSnapshot":"wan",path("wan"),"prepare");
+    }
     private void load(String op,String path,String nextPhase){
         if(finished)return;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
-        operation=op;phase=nextPhase;mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+        operation=op;phase=nextPhase;bandNavigation=0;mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
         web.loadUrl("http://"+ip+path);
     }
     private String path(String op){
@@ -137,18 +159,29 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("security"))return "/wlwpa.asp";
         if(op.startsWith("lan"))return "/net_dhcpd.asp";
         if(op.equals("password"))return "/formAdminPSK.asp";
+        if(op.startsWith("remote"))return "/rmtacc.asp";
+        if(op.startsWith("firewall"))return "/secu_firewall_level.asp";
+        if(op.equals("saveDiscover"))return "/mobile/index_mobile.asp";
+        if(op.equals("save"))return savePath;
         return "/admin/login.asp";
     }
     private void loaded(String url){
         if(finished||waitingCaptcha||waitingReconnect||processing)return;
         String p=Uri.parse(url).getPath();
+        if(scanActive){
+            if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){scanActive=false;stop("session","Sessão perdida durante o mapeamento.");return;}
+            if(!scanPaths[scanIndex].equals(p))return;
+            evaluate("inspect");return;
+        }
         if(phase.equals("response")){
             if(activeNavigation<=submittedFromNav){handler.postDelayed(timeout,25000);return;}
             if(operation.equals("loginSend")){
                 if(current==0&&"/formAdminPSK.asp".equals(p)){mark("done","Redirecionamento de troca obrigatória confirmado.");current=1;operation="password";phase="prepare";evaluate("password");return;}
-                if((current==2||current==7)&&"/mobile/index_mobile.asp".equals(p)){
+                if((current==2||current==7||current==13||!reconnectOp.isEmpty())&&"/mobile/index_mobile.asp".equals(p)){
+                    if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
+                    if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
                     if(current==7){operation="lanVerify";load(operation,path(operation),"verify");return;}
-                    states[1]="done";messages[1]="Nova senha autenticada.";mark("done","Sessão autenticada após a troca.");current=3;load("wan",path("wan"),"prepare");return;
+                    states[1]="done";messages[1]="Nova senha autenticada.";mark("done","Sessão autenticada após a troca.");current=12;scanActive=true;scanIndex=0;scanNext(null);return;
                 }
                 stop("login_response","Resposta de login não reconhecida. Verifique o código/credencial e o estado da ONT.");return;
             }
@@ -159,6 +192,7 @@ public final class AutomationActivity extends Activity {
                 stop("password_response","Retorno da alteração de senha não reconhecido.");return;
             }
             if(operation.equals("lan")){pauseReconnect(true);return;}
+            if(operation.equals("save")){pauseReboot();return;}
             if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){stop("session","Sessão perdida após envio; resultado desconhecido.");return;}
             // Independent GET for readback, not a repeated POST.
             String verify=operation+"Verify";load(verify,path(verify),"verify");return;
@@ -173,8 +207,9 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("login")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(current==0?"adminPassword":"newPassword"));}
         if(op.equals("password")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));}
         if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
-        if(op.startsWith("wifi")){d.put("band",current==4?"1":"0");d.put("ssid",job.getString("ssid"));}
-        if(op.startsWith("security")){d.put("band",current==5?"1":"0");d.put("wifiPassword",job.getString("wifiPassword"));}
+        if(op.startsWith("wifi")){d.put("band",(current==4||(current==13&&finalIndex==2))?"1":"0");d.put("ssid",job.getString("ssid"));}
+        if(op.startsWith("security")){d.put("band",(current==5||(current==13&&finalIndex==3))?"1":"0");d.put("wifiPassword",job.getString("wifiPassword"));}
+        if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
         return d;
     }
     private void evaluate(String op){
@@ -186,7 +221,29 @@ public final class AutomationActivity extends Activity {
             web.evaluateJavascript(js,raw->{
                 if(finished||seq!=generation)return;processing=false;
                 try{
-                    String code=new JSONObject(raw).optString("code");
+                    JSONObject response=new JSONObject(raw);String code=response.optString("code");
+                    if(scanActive){String fields=response.optString("fields");if(!fields.matches("[A-Za-z0-9_:, |áéíóúãõçA-Z .-]{0,1200}"))fields="Estrutura não reconhecida";scanNext(fields.isEmpty()?"Sem estrutura reconhecida":fields);return;}
+                    if(op.equals("wanSnapshot")){
+                        if(code.equals("wan_candidate")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}"))originalWan=response.optString("candidate");
+                        else{states[11]="cancelled";messages[11]="WAN original não identificada sem ambiguidade; não será removida.";}
+                        load("wan",path("wan"),"prepare");return;
+                    }
+                    if(op.equals("wanDeletePlan")){
+                        if(code.equals("wan_delete_ready")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}")&&!response.optString("candidate").equals(originalWan)){newWan=response.optString("candidate");load("wanDelete",path("wanDelete"),"prepare");return;}
+                        mark("cancelled","Identidade da WAN original/nova não confirmada; sem exclusão.");current=4;load("wifi",path("wifi"),"prepare");return;
+                    }
+                    if(code.equals("band_path")){
+                        String b=response.optString("path");
+                        if(++bandNavigation>1||!b.matches("/(?:admin/wlbasic|wlwpa)\\.asp\\?wlan_idx=[01]")){stop("band_selection","Não foi possível selecionar a banda por link original.");return;}
+                        handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);web.loadUrl("http://"+ip+b);return;
+                    }
+                    if(op.equals("saveDiscover")){
+                        String candidate=response.optString("path");
+                        if(code.equals("save_path")&&candidate.matches("/[A-Za-z0-9_/-]+\\.asp")&&!candidate.toLowerCase(java.util.Locale.ROOT).matches(".*(reset|reboot|restore|logout).*")){
+                            savePath=candidate;load("save",savePath,"prepare");return;
+                        }
+                        stop("save_path_unknown","Menu de arquivo de configuração não identificado; nenhum salvamento de padrão enviado.");return;
+                    }
                     if("captcha".equals(code)||"captcha_empty".equals(code)){
                         handler.removeCallbacks(timeout);waitingCaptcha=true;
                         mark("running","Digite somente o código de verificação exibido abaixo.");
@@ -209,14 +266,43 @@ public final class AutomationActivity extends Activity {
     private void verified(){
         mark("done","Parâmetros conferidos na leitura posterior.");
         switch(current){
-            case 3: current=4;load("wifi",path("wifi"),"prepare");break;
+            case 3: if(deleteRequested&&!originalWan.isEmpty()){current=11;load("wanDeletePlan",path("wanDeletePlan"),"prepare");}
+                else{if(!deleteRequested){states[11]="cancelled";messages[11]="Exclusão não autorizada.";}current=4;load("wifi",path("wifi"),"prepare");}break;
+            case 11: current=4;load("wifi",path("wifi"),"prepare");break;
             case 4: current=5;load("security",path("security"),"prepare");break;
             case 5: current=6;load("lan",path("lan"),"prepare");break;
             case 7: states[6]="done";messages[6]="LAN confirmada no novo endereço.";current=8;load("wifi",path("wifi"),"prepare");break;
             case 8: current=9;load("security",path("security"),"prepare");break;
-            case 9: current=10;stop("save_not_mapped","Salvar como padrão e reiniciar ainda não possuem URL completa validada; não executados.");break;
+            case 9: if(remoteRequested){current=14;load("remote",path("remote"),"prepare");}else{states[14]="cancelled";states[15]="cancelled";messages[14]=messages[15]="Não autorizado; sem alteração de acesso remoto/firewall.";startSave();}break;
+            case 14: current=15;load("firewall",path("firewall"),"prepare");break;
+            case 15: startSave();break;
+            case 13: finalIndex++;if(finalIndex<finalOps.length)load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");else if(remoteRequested&&finalIndex<finalOps.length+2){String f=finalIndex==finalOps.length?"remoteVerify":"firewallVerify";load(f,path(f),"verify");}else{states[10]="done";messages[10]="Solicitação de salvar enviada; parâmetros lidos após reconexão (reinício não comprovado isoladamente).";complete("Leituras finais concluídas.");}break;
             default: stop("sequence","Etapa inesperada.");
         }
+    }
+    private void startSave(){
+        current=10;
+        if(saveRequested){load("saveDiscover",path("saveDiscover"),"prepare");}
+        else{states[10]="cancelled";messages[10]="Salvamento como padrão não autorizado.";complete("Configuração lida; padrão não alterado.");}
+    }
+    private void pauseWifi(){
+        reconnectOp=operation+"Verify";
+        generation++;processing=false;handler.removeCallbacks(timeout);waitingReconnect=true;web.stopLoading();
+        mark("running","Wi-Fi pode ter mudado. Reconecte pelo Android, com o novo SSID/senha se necessário.");
+        action.setText("Já reconectei — continuar leitura");action.setVisibility(android.view.View.VISIBLE);
+        action.setOnClickListener(v->{if(waitingReconnect&&bindWifi())load("loginPrepare","/admin/login.asp","prepare");});
+    }
+    private void pauseReboot(){
+        generation++;processing=false;handler.removeCallbacks(timeout);waitingReconnect=true;web.stopLoading();
+        mark("running","Salvamento solicitado. Aguarde a ONT e reconecte ao Wi-Fi.");
+        current=13;mark("running","Após reconectar, faremos novo login e leitura dos parâmetros.");
+        action.setText("Já reconectei — validar");action.setVisibility(android.view.View.VISIBLE);
+        action.setOnClickListener(v->{if(waitingReconnect&&bindWifi())load("loginPrepare","/admin/login.asp","prepare");});
+    }
+    private void complete(String message){
+        finished=true;generation++;handler.removeCallbacks(timeout);waitingCaptcha=false;waitingReconnect=false;
+        action.setVisibility(android.view.View.GONE);web.stopLoading();web.setVisibility(android.view.View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);job=null;exit.setText("Encerrar e salvar relatório");show();title.setText(message);
     }
     private void pauseReconnect(boolean lan){
         if(finished)return;generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
@@ -227,8 +313,9 @@ public final class AutomationActivity extends Activity {
         action.setOnClickListener(v->{if(!waitingReconnect)return;if(!bindWifi()){mark("running","Wi-Fi não identificado. Reconecte e tente novamente.");return;}load("loginPrepare","/admin/login.asp","prepare");});
     }
     private void stop(String code,String message){
-        if(finished)return;finished=true;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;
+        if(finished)return;finished=true;scanActive=false;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;
         handler.removeCallbacks(timeout);action.setVisibility(android.view.View.GONE);if(web!=null)web.stopLoading();
+        if(web!=null)web.setVisibility(android.view.View.GONE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         mark("failed",message+" ["+code+"]");exit.setText("Encerrar e salvar relatório");
         job=null;
     }

@@ -14,7 +14,7 @@ import android.webkit.WebViewClient;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-import androidx.webkit.JavaScriptReplyProxy;
+import android.webkit.JavascriptInterface;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.util.Collections;
@@ -28,12 +28,14 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private WebView web;
-    private JavaScriptReplyProxy automationReply;
+    private interface Reply { void postMessage(String message); }
+    private Reply automationReply;
+    private boolean legacyBridge;
     private String automationId;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // Screenshots enabled in the local app; sensitive native session is protected separately.
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
@@ -46,7 +48,15 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
+        legacyBridge = !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
+        // Fallback only in the packaged, CSP-restricted WebView; never added to the ONT WebView.
+        if (legacyBridge) web.addJavascriptInterface(new LegacyBridge(), "ConfigureLegacy");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v,String url) {
+                if(!ENTRY.equals(url)||!ENTRY.equals(v.getUrl()))return;
+                if(legacyBridge)v.evaluateJavascript("if(!window.ConfigureNative){window.ConfigureNative={onmessage:null,postMessage:function(s){ConfigureLegacy.postMessage(s)}}}window.dispatchEvent(new Event('configure-native-ready'));",null);
+                else v.evaluateJavascript("window.dispatchEvent(new Event('configure-native-ready'));",null);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 return !request.isForMainFrame() || !ENTRY.equals(request.getUrl().toString());
             }
@@ -63,11 +73,11 @@ public final class MainActivity extends Activity {
                     Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
         });
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        if (!legacyBridge) {
             WebViewCompat.addWebMessageListener(web, "ConfigureNative", Collections.singleton(ORIGIN),
                 (view, message, sourceOrigin, isMainFrame, reply) -> {
-                    if (!isMainFrame || !ORIGIN.equals(sourceOrigin.toString()) || !ENTRY.equals(view.getUrl())) return;
-                    handle(message.getData(), reply);
+                    if (!isMainFrame || !"https".equals(sourceOrigin.getScheme()) || !"appassets.androidplatform.net".equals(sourceOrigin.getHost()) || (sourceOrigin.getPort()!=-1 && sourceOrigin.getPort()!=443) || !ENTRY.equals(view.getUrl())) return;
+                    handle(message.getData(), reply::postMessage);
                 });
         }
         setContentView(web);
@@ -82,7 +92,17 @@ public final class MainActivity extends Activity {
         web.loadUrl(ENTRY);
     }
 
-    private void handle(String raw, JavaScriptReplyProxy reply) {
+    public final class LegacyBridge {
+        @JavascriptInterface public void postMessage(String raw) {
+            runOnUiThread(()->{
+                if(web==null||!legacyBridge||!ENTRY.equals(web.getUrl())||isFinishing()||isDestroyed())return;
+                handle(raw,message->{
+                    if(web!=null&&ENTRY.equals(web.getUrl()))web.evaluateJavascript("if(window.ConfigureNative&&typeof window.ConfigureNative.onmessage==='function')window.ConfigureNative.onmessage({data:"+JSONObject.quote(message)+"});",null);
+                });
+            });
+        }
+    }
+    private void handle(String raw, Reply reply) {
         if (raw == null || raw.length() > 4096) return;
         try {
             JSONObject request = new JSONObject(raw);
@@ -90,7 +110,9 @@ public final class MainActivity extends Activity {
             String ip = request.optString("ip");
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
-            if ("automate".equals(type)) {
+            if ("hello".equals(type)) {
+                JSONObject info=LocalProbe.result("hello");info.put("version","0.4.0-lab");info.put("automation",true);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+            } else if ("automate".equals(type)) {
                 if (automationReply != null || busy.get() || !"192.168.1.1".equals(ip) || !AutomationJob.put(request.optJSONObject("parameters"))) {
                     send(reply,id,LocalProbe.result("error"));return;
                 }
@@ -129,13 +151,13 @@ public final class MainActivity extends Activity {
             || "/admin/wlbasic.asp".equals(path) || "/wlwpa.asp".equals(path)
             || "/net_dhcpd.asp".equals(path);
     }
-    private void send(JavaScriptReplyProxy reply, String id, JSONObject outcome) {
+    private void send(Reply reply, String id, JSONObject outcome) {
         try { outcome.put("id", id); reply.postMessage(outcome.toString()); }
         catch (Exception ignored) { /* Page may have been destroyed. */ }
     }
     @Override protected void onDestroy() {
         worker.shutdownNow();
-        if (web != null) { web.stopLoading(); web.destroy(); }
+        if (web != null) { if(legacyBridge) web.removeJavascriptInterface("ConfigureLegacy");web.stopLoading(); web.destroy(); }
         super.onDestroy();
     }
 }

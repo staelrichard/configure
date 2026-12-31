@@ -2,14 +2,14 @@
 // Results contain fixed diagnostic codes, never values, HTML, tokens or credentials.
 (function run(step, data) {
   'use strict';
-  const endpoints={login:'/boaform/admin/formLogin',password:'/boaform/admin/formLogPassCheck',wan:'/boaform/admin/formEthernet',wifi:'/boaform/admin/formWlanSetup',security:'/boaform/admin/formWlEncrypt',lan:'/boaform/formDhcpServer'};
+  const endpoints={login:'/boaform/admin/formLogin',password:'/boaform/admin/formLogPassCheck',wan:'/boaform/admin/formEthernet',wifi:'/boaform/admin/formWlanSetup',security:'/boaform/admin/formWlEncrypt',lan:'/boaform/formDhcpServer',firewall:'/boaform/admin/formFirewall',remote:'/boaform/formSAC'};
   const result=(code)=>({code});
   const safeHost=location.protocol==='http:'&&['192.168.1.1','192.168.200.254'].includes(location.hostname)&&!location.port;
   if(!safeHost)return result('origin');
   function form(key){
     const found=[...document.forms].filter(f=>{
       const a=new URL(f.getAttribute("action")||"",location.href);
-      return a.origin===location.origin&&a.pathname===endpoints[key]&&!a.search&&(f.getAttribute('method')||'get').toLowerCase()==='post';
+      return a.origin===location.origin&&(key==='save'?/^\/boaform\/(?:admin\/)?formMgmCurrToDfConfig$/.test(a.pathname):a.pathname===endpoints[key])&&!a.search&&(f.getAttribute('method')||'get').toLowerCase()==='post';
     });
     if(found.length!==1)throw Error('form_'+key);
     const f=found[0], t=one(f,'csrftoken');
@@ -37,7 +37,7 @@
     if(e.value!==value)throw Error('value_'+name);
   }
   function button(f,kind){
-    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
+    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
     const candidates=[...f.elements].filter(e=>visible(e)&&(/^(submit|button|image)$/.test(e.type))&&words[kind].test((e.value||e.innerText||e.alt||'').trim()));
     if(candidates.length!==1)throw Error('button_'+kind);
     return candidates[0];
@@ -54,7 +54,112 @@
   const block=()=>{premature=true;};
   if(proto){proto.submit=block;if(originalRequestSubmit)proto.requestSubmit=block;document.addEventListener('submit',guard,true);}
   function restore(){if(proto){proto.submit=originalSubmit;if(originalRequestSubmit)proto.requestSubmit=originalRequestSubmit;document.removeEventListener('submit',guard,true);}}
+  function bandLink(path,idx){
+    if(typeof document.querySelectorAll!=='function')return result('band_selection');
+    const hits=new Set();
+    for(const a of document.querySelectorAll('a[href]')){
+      const u=new URL(a.getAttribute('href'),location.href);
+      if(u.origin===location.origin&&u.pathname===path&&u.searchParams.size===1&&u.searchParams.get('wlan_idx')===idx&&!u.hash)hits.add(u.pathname+u.search);
+    }
+    return hits.size===1?{code:'band_path',path:[...hits][0]}:result('band_selection');
+  }
+  function remoteControls(f){
+    // Resolve semantically only from an actual HTTP row and exact table headers.
+    // No guessed field names or broad checkbox operations.
+    const candidates=[];
+    for(const table of f.querySelectorAll('table')){
+      const rows=[...table.rows], headers=rows.filter(r=>{
+        const t=[...r.cells].map(c=>c.innerText.trim().toUpperCase());
+        return t.includes('LAN')&&t.includes('WAN');
+      });
+      if(headers.length!==1)continue;
+      const heading=[...headers[0].cells].map(c=>c.innerText.trim().toUpperCase());
+      const httpRows=rows.filter(r=>[...r.cells].some(c=>c.innerText.trim().toUpperCase()==='HTTP'));
+      if(httpRows.length!==1||httpRows[0].cells.length!==heading.length)continue;
+      const row=httpRows[0],lanCell=row.cells[heading.indexOf('LAN')],wanCell=row.cells[heading.indexOf('WAN')];
+      if(!lanCell||!wanCell)continue;
+      const lan=[...lanCell.querySelectorAll('input[type=checkbox]')],wan=[...wanCell.querySelectorAll('input[type=checkbox]')];
+      if(lan.length!==1||wan.length!==1||!visible(lan[0])||!visible(wan[0]))continue;
+      const ports=[...f.elements].filter(e=>{
+        if(!visible(e)||!['text','number'].includes(e.type))return false;
+        const label=[...(e.labels||[])].map(l=>l.innerText.trim()).join(' ');
+        return /^(porta wan|wan port|porta http wan|wan http port)$/i.test(label);
+      });
+      const portCol=heading.findIndex(t=>/^(PORTA WAN|WAN PORT|PORTA|PORT)$/.test(t));
+      if(portCol>=0){for(const e of row.cells[portCol].querySelectorAll('input[type=text],input[type=number]'))if(visible(e)&&!ports.includes(e))ports.push(e);}
+      if(ports.length===1)candidates.push({lan:lan[0],wan:wan[0],port:ports[0]});
+    }
+    if(candidates.length!==1)throw Error('remote_controls');
+    const c=candidates[0];
+    if([c.lan,c.wan,c.port].some(e=>!e.name||e.form!==f||all(f,e.name).length!==1))throw Error('remote_controls');
+    return c;
+  }
+  function wanRow(data){return [...document.querySelectorAll('tr')].some(r=>{const cells=[...r.cells].map(c=>c.innerText.trim());return r.getClientRects().length>0&&cells.includes(data.pppoeUser)&&cells.includes(data.vlan)&&cells.some(t=>/pppoe/i.test(t));});}
+  function wanOptions(f){
+    const e=one(f,'lkname');
+    if(e.tagName!=='SELECT')throw Error('field_lkname');
+    return [...e.options].filter(o=>!o.disabled&&o.value!=='new'&&o.value!==''&&/^[A-Za-z0-9_.-]{1,64}$/.test(o.value));
+  }
+  function displayInternet(o){return /internet/i.test(o.textContent||o.text||'')&&!/tr069|tr-069|voip|iptv|management|acs/i.test(o.textContent||o.text||'');}
+  function inspect(){
+    const keys=Object.keys(endpoints).concat('save'), parts=[];
+    for(const key of keys){
+      const fs=[...document.forms].filter(f=>{const a=new URL(f.getAttribute('action')||'',location.href);return a.origin===location.origin&&(key==='save'?/^\/boaform\/(?:admin\/)?formMgmCurrToDfConfig$/.test(a.pathname):a.pathname===endpoints[key])});
+      for(const f of fs.slice(0,2)){
+        const names=[...new Set([...f.elements].map(e=>e.name).filter(n=>typeof n==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(n)))].slice(0,55);
+        parts.push(key+': '+names.join(', '));
+      }
+    }
+    const out=parts.join(' | ').slice(0,1200);
+    return {code:'inspected',fields:out||'Nenhum formulário mapeado encontrado'};
+  }
   try{
+    if(step==='inspect')return inspect();
+    if(step==='saveDiscover'){
+      const docs=[document];for(const frame of document.querySelectorAll('iframe,frame')){try{if(frame.contentDocument&&frame.contentDocument.location.origin===location.origin)docs.push(frame.contentDocument)}catch{}}
+      const paths=new Set();
+      for(const doc of docs)for(const a of doc.querySelectorAll('a[href]')){
+        if(!/^(arquivo de configuração|configuration file)$/i.test(a.textContent.trim()))continue;
+        const u=new URL(a.getAttribute('href'),doc.location.href);
+        if(u.origin===location.origin&&!u.search&&!u.hash&&/^\/[A-Za-z0-9_/-]+\.asp$/.test(u.pathname)&&!/reset|reboot|restore|logout/i.test(u.pathname))paths.add(u.pathname);
+      }
+      return paths.size===1?{code:'save_path',path:[...paths][0]}:result('save_path_unknown');
+    }
+    if(step==='remote'||step==='remoteVerify'){
+      const f=form('remote'),c=remoteControls(f);
+      if(step==='remoteVerify')return result(c.lan.checked&&c.wan.checked&&c.port.value==='8080'?'verified':'unknown_remote');
+      button(f,'remote');
+      set(f,c.lan.name,'on',true);set(f,c.wan.name,'on',true);set(f,c.port.name,'8080',true);
+      if(!c.lan.checked||!c.wan.checked||c.port.value!=='8080')throw Error('remote_controls');
+      return send(f,'remote');
+    }
+    if(step==='firewall'||step==='firewallVerify'){
+      const f=form('firewall');
+      if(step==='firewallVerify')return result(all(f,'filterLevel').some(e=>e.value==='0'&&(e.type!=='radio'||e.checked))?'verified':'unknown_firewall');
+      button(f,'firewall');set(f,'filterLevel','0',true);return send(f,'firewall');
+    }
+    if(step==='save'){
+      const f=form('save');return send(f,'save');
+    }
+    if(step==='wanSnapshot'){
+      const f=form('wan'),o=wanOptions(f);
+      return o.length===1&&displayInternet(o[0])?{code:'wan_candidate',candidate:o[0].value}:result('wan_candidate_unknown');
+    }
+    if(step==='wanDelete'||step==='wanDeleteVerify'){
+      const f=form('wan'),opts=wanOptions(f);
+      const original=opts.find(o=>o.value===data.originalWan);
+      const others=opts.filter(o=>o.value!==data.originalWan);
+      if(step==='wanDeleteVerify')return result(!original&&others.length===1&&others[0].value===data.newWan&&wanRow(data)?'verified':'unknown_wan_delete');
+      if(!original||!displayInternet(original)||others.length!==1||!displayInternet(others[0])||others[0].value!==data.newWan)throw Error('wan_candidate_unknown');
+      button(f,'wanDelete');set(f,'lkname',data.originalWan,true);
+      if(!same(f,'lkname',data.originalWan))throw Error('wan_candidate_unknown');
+      return send(f,'wanDelete');
+    }
+    if(step==='wanDeletePlan'){
+      const f=form('wan'),opts=wanOptions(f),old=opts.find(o=>o.value===data.originalWan),others=opts.filter(o=>o.value!==data.originalWan);
+      if(!old||!displayInternet(old)||others.length!==1||!displayInternet(others[0]))return result('wan_candidate_unknown');
+      return {code:'wan_delete_ready',candidate:others[0].value};
+    }
     if(step==='loginPrepare'||step==='loginSend'){
       const f=form('login');one(f,'username');one(f,'psd');
       set(f,'username1',data.admin,true);const p=one(f,'psd1');if(p.type!=='password')throw Error('field_psd1');set(f,'psd1',data.adminPassword,true);
@@ -81,14 +186,11 @@
     }
     if(step==='wanVerify'){
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
-      const ok=[...document.querySelectorAll('tr')].some(r=>{
-        const cells=[...r.cells].map(c=>c.innerText.trim());
-        return r.getClientRects().length>0&&cells.includes(data.pppoeUser)&&cells.includes(data.vlan)&&cells.some(t=>/pppoe/i.test(t));
-      });
+      const ok=wanRow(data);
       return result(ok?'verified':'unknown_wan');
     }
     if(step==='wifi'||step==='wifiVerify'){
-      const f=form('wifi'), idx=data.band; if(!same(f,'wlan_idx',idx))throw Error('band_selection');
+      const f=form('wifi'), idx=data.band; if(!same(f,'wlan_idx',idx))return bandLink('/admin/wlbasic.asp',idx);
       const settings={band:idx==='1'?'10':'75',mode:'0',ssid:data.ssid+(idx==='1'?'_2.4G':'_5G'),chanwid:idx==='1'?'1':'2',chan:idx==='1'?'6':'52'};
       // Do not modify country/regulatory domain, DFS, or unrelated defaults.
       if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
@@ -97,7 +199,7 @@
       return send(f,'wifi');
     }
     if(step==='security'||step==='securityVerify'){
-      const f=form('security');if(!same(f,'wlan_idx',data.band)||!same(f,'wpaSSID','0'))throw Error('band_selection');
+      const f=form('security');if(!same(f,'wlan_idx',data.band))return bandLink('/wlwpa.asp',data.band);if(!same(f,'wpaSSID','0'))throw Error('band_selection');
       if(step==='securityVerify'){
         const auth=all(f,'wpaAuth').some(e=>e.value==='psk'&&(e.type!=='radio'||e.checked));
         return result(same(f,'security_method','6')&&auth&&same(f,'pskFormat','0')&&read(f,'pskValue')===data.wifiPassword?'verified':'unknown_security');
@@ -114,5 +216,5 @@
       button(f,'lan');for(const [n,v] of Object.entries(settings))set(f,n,v);return send(f,'lan');
     }
     return result('invalid_step');
-  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit'].includes(m)?m:'dom_error');}finally{restore();}
+  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls'].includes(m)?m:'dom_error');}finally{restore();}
 })(STEP_ARG, DATA_ARG)

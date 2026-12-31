@@ -10,8 +10,9 @@ function fixture(endpoint,fields,button='Entrar',hostname='192.168.1.1'){
  list.push(btn)
  const form={elements:list,getAttribute:k=>k==='action'?endpoint:k==='method'?'post':null}
  const context={URL,location:{hostname,protocol:'http:',port:'',origin:'http://'+hostname,href:'http://'+hostname+'/admin/login.asp'},document:{forms:[form]},getComputedStyle:()=>({visibility:'visible'}),Event:class{},setTimeout:f=>f()}
- function run(step,data){return runInNewContext('(()=>{const STEP_ARG='+JSON.stringify(step)+';const DATA_ARG='+JSON.stringify(data)+';return ('+script+');})()',context).code}
- return {run,list,clicks:()=>clicks}
+ function runResult(step,data){return runInNewContext('(()=>{const STEP_ARG='+JSON.stringify(step)+';const DATA_ARG='+JSON.stringify(data)+';return ('+script+');})()',context)}
+ function run(step,data){return runResult(step,data).code}
+ return {run,runResult,list,form,context,clicks:()=>clicks}
 }
 const loginFields={username1:'',psd1:{value:'',type:'password'},username:{value:'',type:'hidden'},psd:{value:'',type:'hidden'},verification_code:'',csrftoken:{value:'TEST-TOKEN',type:'hidden'}}
 test('Login integrated: only submits after captcha, exact form and token',()=>{
@@ -57,4 +58,45 @@ test('WAN creation requires actual credential inputs, does not encode directly a
  assert.equal(f.list.find(e=>e.name==='encodePppPassword').value,'')
  const g=fixture('/boaform/admin/formEthernet',{...fields,action:{value:'delete',type:'hidden'}},'Add')
  assert.equal(g.run('wan',data),'hidden_action');assert.equal(g.clicks(),0)
+})
+test('Diagnóstico estrutural inclui somente nomes, não valores ou token',()=>{
+ const f=fixture('/boaform/admin/formLogin',{username1:'private-user',psd1:'private-password',csrftoken:'private-token'})
+ const r=f.runResult('inspect',{})
+ assert.equal(r.code,'inspected');assert.ok(r.fields.includes('username1'));assert.ok(!r.fields.includes('private'));assert.equal(f.clicks(),0)
+})
+test('Salvar padrão exige formulário original e botão preciso, nunca reset',()=>{
+ const f=fixture('/boaform/admin/formMgmCurrToDfConfig',{csrftoken:'test'},'Salvar como o Padrão')
+ assert.equal(f.run('save',{}),'submitted');assert.equal(f.clicks(),1)
+ const g=fixture('/boaform/admin/formMgmCurrToDfConfig',{csrftoken:'test'},'Cancelar o padrão')
+ assert.equal(g.run('save',{}),'button_save');assert.equal(g.clicks(),0)
+ const h=fixture('/boaform/admin/formRestore',{csrftoken:'test'},'Salvar como o Padrão')
+ assert.equal(h.run('save',{}),'form_save');assert.equal(h.clicks(),0)
+})
+test('Exclusão WAN exige duas INTERNET distintas; nunca remove TR069 ou candidata nova',()=>{
+ function wan(options){
+  const f=fixture('/boaform/admin/formEthernet',{lkname:'old',csrftoken:'test'},'Excluir')
+  const e=f.list.find(e=>e.name==='lkname');e.tagName='SELECT';e.options=options.map(([value,text])=>({value,textContent:text,disabled:false}));return f
+ }
+ const f=wan([['new','Nova'],['old','INTERNET']])
+ assert.equal(f.runResult('wanSnapshot',{}).candidate,'old');assert.equal(f.clicks(),0)
+ const g=wan([['new','Nova'],['old','INTERNET'],['next','INTERNET']])
+ assert.equal(g.runResult('wanDeletePlan',{originalWan:'old'}).candidate,'next')
+ assert.equal(g.run('wanDelete',{originalWan:'old',newWan:'next'}),'submitted');assert.equal(g.clicks(),1)
+ const b=wan([['old','TR069 INTERNET'],['next','INTERNET']])
+ assert.equal(b.run('wanDelete',{originalWan:'old',newWan:'next'}),'wan_candidate_unknown');assert.equal(b.clicks(),0)
+ const c=wan([['old','INTERNET'],['next','INTERNET'],['third','INTERNET']])
+ assert.equal(c.run('wanDelete',{originalWan:'old',newWan:'next'}),'wan_candidate_unknown');assert.equal(c.clicks(),0)
+})
+test('Acesso remoto exige linha HTTP, cabeçalhos LAN/WAN e porta inequívocos',()=>{
+ const f=fixture('/boaform/formSAC',{lan:'on',wan:'on',wanPort:'80',csrftoken:'test'},'Apply Changes')
+ const [lan,wan,port]=f.list
+ for(const e of [lan,wan]){e.type='checkbox';e.checked=false;e.click=()=>{e.checked=!e.checked};e.form=f.form}
+ port.form=f.form;port.labels=[]
+ const td=(text,items=[])=>({innerText:text,querySelectorAll:()=>items})
+ const table={rows:[{cells:[td('Service'),td('LAN'),td('WAN'),td('WAN Port')]},{cells:[td('HTTP'),td('',[lan]),td('',[wan]),td('',[port])]}]}
+ f.form.querySelectorAll=()=>[table]
+ assert.equal(f.run('remote',{}),'submitted');assert.equal(f.clicks(),1);assert.equal(port.value,'8080')
+ assert.equal(f.run('remoteVerify',{}),'verified')
+ const bad=fixture('/boaform/formSAC',{csrftoken:'test'},'Apply Changes');bad.form.querySelectorAll=()=>[]
+ assert.equal(bad.run('remote',{}),'remote_controls');assert.equal(bad.clicks(),0)
 })
