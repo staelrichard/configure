@@ -105,7 +105,7 @@ test('Acesso remoto exige linha HTTP, cabeçalhos LAN/WAN e porta inequívocos',
  const td=(text,items=[])=>({innerText:text,querySelectorAll:()=>items})
  const table={rows:[{cells:[td('Service'),td('LAN'),td('WAN'),td('WAN Port')]},{cells:[td('HTTP'),td('',[lan]),td('',[wan]),td('',[port])]}]}
  f.form.querySelectorAll=()=>[table]
- assert.equal(f.run('remote',{}),'submitted');assert.equal(f.clicks(),1);assert.equal(port.value,'8080')
+ assert.equal(f.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'submitted');assert.equal(f.clicks(),1);assert.equal(port.value,'8080')
  assert.equal(f.run('remoteVerify',{}),'verified')
  const bad=fixture('/boaform/formSAC',{csrftoken:'test'},'Apply Changes');bad.form.querySelectorAll=()=>[]
  assert.equal(bad.run('remote',{}),'remote_controls');assert.equal(bad.clicks(),0)
@@ -122,7 +122,7 @@ test('Control names observed on real ONT override ambiguous button labels; never
 test('Real formSAC names: set only l_web, w_web and w_web_port',()=>{
  const f=fixture('/boaform/formSAC',{l_web:{value:'ON',type:'checkbox'},w_web:{value:'ON',type:'checkbox'},w_web_port:'80',l_telnet:{value:'ON',type:'checkbox'},csrftoken:'test'},'Aplicar acesso');f.list.at(-1).name='set'
  for(const e of f.list.filter(e=>e.type==='checkbox')){e.checked=false;e.click=()=>{e.checked=!e.checked}}
- assert.equal(f.run('remote',{}),'submitted');assert.equal(f.clicks(),1);assert.equal(f.list.find(e=>e.name==='w_web_port').value,'8080')
+ assert.equal(f.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'submitted');assert.equal(f.clicks(),1);assert.equal(f.list.find(e=>e.name==='w_web_port').value,'8080')
  assert.equal(f.list.find(e=>e.name==='l_telnet').checked,false)
  assert.equal(f.run('remoteVerify',{}),'verified')
 })
@@ -160,4 +160,30 @@ test('Resume after WAN never creates or removes WAN; confirms existing settings 
  const r=f.runResult('wanVerify',data);assert.equal(r.code,'wan_selected');assert.equal(r.candidate,'new-wan');assert.equal(f.commits(),0)
  f.list.find(x=>x.name==='pppUsername').value='bench';f.list.find(x=>x.name==='vid').value='200'
  assert.equal(f.run('wanVerify',{...data,wanTried:['new-wan']}),'verified');assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
+})
+
+test('Remote readback reports actual flags and port without sending another request',()=>{
+ const f=fixture('/boaform/formSAC',{l_web:{value:'ON',type:'checkbox'},w_web:{value:'ON',type:'checkbox'},w_web_port:'80',csrftoken:'test'},'Aplicar acesso')
+ f.list.at(-1).name='set';f.list.find(e=>e.name==='l_web').checked=true;f.list.find(e=>e.name==='w_web').checked=false
+ const r=f.runResult('remoteAudit',{});assert.equal(r.code,'remote_audit');assert.equal(r.lan,true);assert.equal(r.wan,false);assert.equal(r.port,'80')
+ assert.equal(f.run('remoteVerify',{}),'remote_lan_on_wan_off_port_80');assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
+ f.list.find(e=>e.name==='w_web_port').value='private-value'
+ assert.equal(f.runResult('remoteAudit',{}).port,'unknown');assert.equal(f.clicks(),0)
+})
+
+test('Firewall low is independently verified before an authorized HTTP change; no unnecessary submission',()=>{
+ const f=fixture('/boaform/admin/formFirewall',{filterLevel:'2',csrftoken:'test'},'Aplicar');f.list.at(-1).name='apply'
+ assert.equal(f.run('firewall',{}),'firewall_not_authorized');assert.equal(f.clicks(),0)
+ assert.equal(f.run('firewallVerify',{}),'unknown_firewall')
+ assert.equal(f.run('firewall',{remoteAuthorized:true}),'submitted');assert.equal(f.clicks(),1)
+ assert.equal(f.run('firewallVerify',{}),'verified')
+ assert.equal(f.run('firewall',{remoteAuthorized:true}),'verified');assert.equal(f.clicks(),1)
+ const r=fixture('/boaform/formSAC',{l_web:{value:'ON',type:'checkbox'},w_web:{value:'ON',type:'checkbox'},w_web_port:'80',csrftoken:'test'},'Aplicar')
+ r.list.at(-1).name='set'
+ for(const e of r.list.filter(e=>e.type==='checkbox')){e.checked=false;e.click=()=>{e.checked=!e.checked}}
+ assert.equal(r.run('remote',{remoteAuthorized:true,firewallConfirmed:false}),'remote_prerequisite');assert.equal(r.clicks(),0)
+ assert.equal(r.run('remote',{remoteAuthorized:false,firewallConfirmed:true}),'remote_prerequisite');assert.equal(r.clicks(),0)
+ assert.equal(r.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'submitted');assert.equal(r.clicks(),1)
+ assert.equal(r.run('remoteVerify',{}),'verified')
+ assert.equal(r.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'verified');assert.equal(r.clicks(),1)
 })

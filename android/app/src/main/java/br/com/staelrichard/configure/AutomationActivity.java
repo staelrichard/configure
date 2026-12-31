@@ -40,9 +40,9 @@ public final class AutomationActivity extends Activity {
     private final StringBuilder diagnostics=new StringBuilder();
     private int scanIndex=0,finalIndex=0,wanSelection=0;
     private JSONArray wanBefore=new JSONArray(),wanTried=new JSONArray();
-    private boolean radioSelecting=false,wanSnapshotKnown=false,resumeAfterLogin=false,resumeAfterWan=false;
+    private boolean radioSelecting=false,wanSnapshotKnown=false,resumeAfterLogin=false,resumeAfterWan=false,resumeAfterCore=false,preSaveReadback=false;
     private String originalWan="",newWan="",savePath="",reconnectOp="";
-    private boolean deleteRequested=false,saveRequested=false,remoteRequested=false;
+    private boolean deleteRequested=false,saveRequested=false,remoteRequested=false,firewallConfirmed=false,remoteWriteAttempted=false,remoteConfirmed=false;
     private boolean scanActive=false;
     private String script,ip="192.168.1.1",phase="",operation="";
     private int current=0, generation=0, activeNavigation=0, submittedFromNav=-1;
@@ -78,6 +78,8 @@ public final class AutomationActivity extends Activity {
         if(!AutomationJob.valid(job)){finish();return;}
         resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
         resumeAfterWan=resumeAfterLogin&&job.optBoolean("resumeAfterWan",false);
+        resumeAfterCore=resumeAfterWan&&job.optBoolean("resumeAfterCore",false);
+        if(resumeAfterCore){ip="192.168.200.254";preSaveReadback=true;}
         if(resumeAfterLogin){current=2;states[0]="cancelled";messages[0]="Retomada: login de fábrica não repetido.";states[1]="cancelled";messages[1]="Retomada: senha administrativa não será alterada.";}
         deleteRequested=!resumeAfterWan&&job.optBoolean("deleteOriginal",false);saveRequested=job.optBoolean("saveDefault",false);remoteRequested=job.optBoolean("remoteLab",false);
         try(InputStream input=getAssets().open("vsol.js");ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -149,7 +151,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.4 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.4.6 · "+(finished?"Execução encerrada":labels[current]));
         StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }
@@ -160,10 +162,17 @@ public final class AutomationActivity extends Activity {
         if(outcome!=null){diagnostics.append(scanPaths[scanIndex]).append(": ").append(outcome).append(" | ");scanIndex++;}
         if(scanIndex<scanPaths.length){load("inspect",scanPaths[scanIndex],"scan");return;}
         scanActive=false;states[12]="done";messages[12]=diagnostics.length()>0?diagnostics.substring(0,Math.min(2500,diagnostics.length())):"Sem formulários encontrados.";
+        if(resumeAfterCore){states[11]="cancelled";messages[11]="Retomada: nenhuma WAN será removida.";current=13;finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
         current=3;if(resumeAfterWan){states[11]="cancelled";messages[11]="Retomada: nenhuma WAN será removida.";load("wanVerify",path("wanVerify"),"verify");}else load("wanSnapshot",path("wan"),"prepare");
     }
     private void load(String op,String path,String nextPhase){
-        if(finished)return;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
+        if(finished)return;
+        if(op.equals("remote")){
+            if(!remoteRequested||!firewallConfirmed||remoteWriteAttempted){stop("remote_prerequisite","Gravação HTTP bloqueada: firewall não confirmado, autorização ausente ou nova tentativa não permitida.");return;}
+            remoteWriteAttempted=true;
+        }
+        if(op.equals("firewall")&&!remoteRequested){stop("firewall_not_authorized","Firewall de bancada não autorizado.");return;}
+        generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
         operation=op;phase=nextPhase;radioSelecting=false;wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
         if(op.startsWith("wifi")||op.startsWith("security")){
             // Exact 302 navigation captured by the technician in the 2.4 GHz menu.
@@ -238,6 +247,7 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("wifi")){d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
         if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}
         if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
+        if(op.equals("firewall")||op.equals("remote")){d.put("remoteAuthorized",remoteRequested);d.put("firewallConfirmed",firewallConfirmed);}
         return d;
     }
     private void evaluate(String op){
@@ -264,6 +274,26 @@ public final class AutomationActivity extends Activity {
                             web.loadUrl("http://"+ip+path(operation));return;
                         }
                         evaluate(operation);return;
+                    }
+                    if(op.equals("remoteAudit")){
+                        if(!code.equals("remote_audit")||!(response.opt("lan") instanceof Boolean)||!(response.opt("wan") instanceof Boolean)){
+                            stop("remote_audit","Não foi possível ler o estado do HTTP remoto. Nenhuma nova gravação.");return;
+                        }
+                        boolean lan=response.optBoolean("lan"),wan=response.optBoolean("wan");
+                        String port=response.optString("port");
+                        if(!port.matches("[0-9]{1,5}|unknown"))port="unknown";
+                        String detail="HTTP LAN: "+(lan?"ligado":"desligado")+"; HTTP WAN: "+(wan?"ligado":"desligado")+"; porta WAN: "+port+". Nenhuma nova gravação remota.";
+                        if(remoteRequested){
+                            if(!firewallConfirmed){stop("remote_prerequisite",detail+" Firewall baixo ainda não confirmado.");return;}
+                            if(lan&&wan&&"8080".equals(port)){remoteConfirmed=true;mark("done",detail+" Configuração já confirmada.");startSave();return;}
+                            if(remoteWriteAttempted){stop("remote_readback",detail+" Não haverá novo envio.");return;}
+                            // The user explicitly authorized this isolated bench operation.
+                            // A single correction is allowed after confirming the prerequisite.
+                            load("remote",path("remote"),"prepare");return;
+                        }
+                        if(wan){stop("remote_wan_enabled",detail+" Salvamento bloqueado até revisão do acesso WAN.");return;}
+                        mark("cancelled",detail+" Etapa opcional não solicitada.");states[15]="cancelled";messages[15]="Sem alteração de firewall.";
+                        startSave();return;
                     }
                     if(op.equals("wanSnapshot")){
                         JSONArray options=response.optJSONArray("options");wanSnapshotKnown=options!=null&&options.length()<=32;
@@ -324,14 +354,28 @@ public final class AutomationActivity extends Activity {
             case 5: current=6;load("lan",path("lan"),"prepare");break;
             case 7: states[6]="done";messages[6]="LAN confirmada no novo endereço.";current=8;load("wifi",path("wifi"),"prepare");break;
             case 8: current=9;load("security",path("security"),"prepare");break;
-            case 9: if(remoteRequested){current=14;load("remote",path("remote"),"prepare");}else{states[14]="cancelled";states[15]="cancelled";messages[14]=messages[15]="Não autorizado; sem alteração de acesso remoto/firewall.";startSave();}break;
-            case 14: current=15;load("firewall",path("firewall"),"prepare");break;
-            case 15: startSave();break;
-            case 13: finalIndex++;if(finalIndex<finalOps.length)load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");else if(remoteRequested&&finalIndex<finalOps.length+2){String f=finalIndex==finalOps.length?"remoteVerify":"firewallVerify";load(f,path(f),"verify");}else{states[10]="done";messages[10]="Solicitação de salvar enviada; parâmetros lidos após reconexão (reinício não comprovado isoladamente).";complete("Leituras finais concluídas.");}break;
+            case 9: if(remoteRequested){startBenchFirewall();}else{states[14]="cancelled";states[15]="cancelled";messages[14]=messages[15]="Não autorizado; sem alteração de acesso remoto/firewall.";startSave();}break;
+            case 14: remoteConfirmed=true;startSave();break;
+            case 15: firewallConfirmed=true;current=14;load("remoteAudit",path("remoteAudit"),"verify");break;
+            case 13:
+                if(preSaveReadback){
+                    int[] coreSteps={3,6,4,5,8,9};
+                    if(finalIndex<coreSteps.length){int i=coreSteps[finalIndex];states[i]="done";messages[i]="Retomada: valores existentes conferidos, sem nova gravação.";if(i==6){states[7]="done";messages[7]="Novo IP confirmado por sessão e leitura LAN.";}}
+                    finalIndex++;
+                    if(finalIndex<finalOps.length){load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");return;}
+                    preSaveReadback=false;states[13]="done";messages[13]="WAN, LAN e ambas as bandas confirmadas no novo IP antes do salvamento.";
+                    if(remoteRequested){startBenchFirewall();}else{current=14;load("remoteAudit",path("remoteAudit"),"verify");}return;
+                }
+                finalIndex++;if(finalIndex<finalOps.length)load(finalOps[finalIndex],path(finalOps[finalIndex]),"verify");else if(remoteRequested&&finalIndex<finalOps.length+2){String f=finalIndex==finalOps.length?"firewallVerify":"remoteVerify";load(f,path(f),"verify");}else{states[10]="done";messages[10]="Solicitação de salvar enviada; parâmetros lidos após reconexão (reinício não comprovado isoladamente).";complete("Leituras finais concluídas.");}break;
             default: stop("sequence","Etapa inesperada.");
         }
     }
+    private void startBenchFirewall(){
+        firewallConfirmed=false;remoteConfirmed=false;current=15;
+        load("firewall",path("firewall"),"prepare");
+    }
     private void startSave(){
+        if(remoteRequested&&(!firewallConfirmed||!remoteConfirmed)){stop("bench_not_confirmed","Firewall e HTTP remoto precisam estar confirmados antes do salvamento.");return;}
         current=10;
         if(saveRequested){load("saveDiscover",path("saveDiscover"),"prepare");}
         else{states[10]="cancelled";messages[10]="Salvamento como padrão não autorizado.";complete("Configuração lida; padrão não alterado.");}

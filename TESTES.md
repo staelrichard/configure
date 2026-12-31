@@ -1,13 +1,16 @@
-# CONFIGURE 0.4.4-lab — resultados
+# CONFIGURE 0.4.6-lab — resultados
 - Na ONT real com 0.4.0: login de fábrica, troca de senha e login com nova senha confirmados pelo técnico; relatório estrutural retornou nomes reais dos campos. WAN interrompida antes de envio em button_wan; demais etapas pendentes. Não é necessário repetir reset para este estado.
 - Na ONT real com 0.4.1: login com senha atual em retomada confirmado; WAN interrompida por hidden_action antes de clicar.
 - Na ONT real com 0.4.2: WAN gravada e confirmada por leitura; Wi-Fi 2.4 GHz interrompido por band_selection antes de envio.
 - Na ONT real com 0.4.3: retomada WAN confirmada, mas a query direta em WLAN retornou índice 0 em vez de 1.
 - Captura real do técnico: menu 2.4G usa GET /boaform/formWlanRedirect?redirect-url=/wlbasic.asp&wlan_idx=1, 302 para /wlbasic.asp e 200.
 - Na 0.4.4: navegador Android usa esse seletor antes de todas as etapas WLAN. Testes simulados confirmam bloqueio de índice e Band2G5GSupport incompatíveis; segurança só abre após confirmação da página básica. Retomada WAN mantida. O uso do seletor pelo próprio APK ainda requer teste físico.
+- Na ONT real com 0.4.4: WAN, Wi-Fi 2.4/5 GHz, segurança, LAN/DHCP e reconexão confirmados; HTTP remoto falhou na leitura posterior, demais etapas opcionais pendentes.
+- Na 0.4.5: retomada no novo IP com leitura de todo o núcleo e auditoria HTTP.
+- Na 0.4.6: ordem corrigida conforme procedimento relatado pelo técnico. Firewall baixo é previamente conferido ou gravado e confirmado por GET. HTTP só é consultado para configuração depois disso, com autorização de bancada e no máximo um envio se necessário. Salvamento bloqueado se as duas etapas não forem confirmadas. Sem solicitação de bancada, a retomada apenas audita HTTP e bloqueia salvamento se WAN HTTP estiver ligado.
 - Na 0.4.2: validação de action após o clique do firmware e antes do envio; fixtures confirmam que action inicial diferente pode ser legítimo, ação de exclusão e VLAN incorreta são bloqueadas.
 - Corrigidos seletores pelos nomes observados (applyWan, rmWan, save, apply, set, l_web, w_web, w_web_port); seleção de banda condicional; verificação WAN por leitura da opção criada quando identificável e retomada sem troca de senha.
 - TypeScript, Vite, assets Android: OK.
-- 21 testes Node de fixtures/estrutura: OK, incluindo regressão com applyWan e rmWan concorrentes, nomes reais remotos e save WLAN.
+- 25 testes Node de fixtures/estrutura: OK, incluindo regressão com applyWan e rmWan concorrentes, nomes reais remotos e save WLAN.
 - Smoke test completo e compilação Java/APK ainda dependem do GitHub Actions; SDK, Gradle e Chromium efetivo não presentes no ambiente local.
-- Nenhum POST executado no equipamento pela 0.4.4. A WAN original não será excluída sem evidência da identidade. As demais etapas precisam passar no equipamento real.
+- Nenhum POST executado no equipamento pela 0.4.6. A WAN original não será excluída sem evidência da identidade. As demais etapas precisam passar no equipamento real.

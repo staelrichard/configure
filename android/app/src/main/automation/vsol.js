@@ -183,9 +183,14 @@
       }
       return paths.size===1?{code:'save_path',path:[...paths][0]}:result('save_path_unknown');
     }
-    if(step==='remote'||step==='remoteVerify'){
+    if(step==='remote'||step==='remoteVerify'||step==='remoteAudit'){
       const f=form('remote'),c=remoteControls(f);
-      if(step==='remoteVerify')return result(c.lan.checked&&c.wan.checked&&c.port.value==='8080'?'verified':'unknown_remote');
+      const port=/^[0-9]{1,5}$/.test(c.port.value)&&Number(c.port.value)>=1&&Number(c.port.value)<=65535?String(Number(c.port.value)):'unknown';
+      const lan=c.lan.checked===true,wan=c.wan.checked===true;
+      if(step==='remoteAudit')return {code:'remote_audit',lan,wan,port};
+      if(step==='remoteVerify')return result(lan&&wan&&port==='8080'?'verified':'remote_lan_'+(lan?'on':'off')+'_wan_'+(wan?'on':'off')+'_port_'+port);
+      if(data.remoteAuthorized!==true||data.firewallConfirmed!==true)return result('remote_prerequisite');
+      if(lan&&wan&&port==='8080')return result('verified');
       button(f,'remote');
       set(f,c.lan.name,'on',true);set(f,c.wan.name,'on',true);set(f,c.port.name,'8080',true);
       if(!c.lan.checked||!c.wan.checked||c.port.value!=='8080')throw Error('remote_controls');
@@ -193,7 +198,10 @@
     }
     if(step==='firewall'||step==='firewallVerify'){
       const f=form('firewall');
-      if(step==='firewallVerify')return result(all(f,'filterLevel').some(e=>e.value==='0'&&(e.type!=='radio'||e.checked))?'verified':'unknown_firewall');
+      const low=all(f,'filterLevel').some(e=>e.value==='0'&&(e.type!=='radio'||e.checked)&&!e.disabled);
+      if(step==='firewallVerify')return result(low?'verified':'unknown_firewall');
+      if(data.remoteAuthorized!==true)return result('firewall_not_authorized');
+      if(low)return result('verified');
       button(f,'firewall');set(f,'filterLevel','0',true);return send(f,'firewall');
     }
     if(step==='save'){

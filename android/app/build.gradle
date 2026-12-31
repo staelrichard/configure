@@ -6,8 +6,8 @@ android {
         applicationId 'br.com.staelrichard.configure'
         minSdk 26
         targetSdk 35
-        versionCode 9
-        versionName '0.4.4-lab'
+        versionCode 11
+        versionName '0.4.6-lab'
     }
     sourceSets { main { assets.srcDir 'src/main/automation' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

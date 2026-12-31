@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.4-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.6-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -73,4 +73,29 @@ test('Native radio selection matches captured GET and confirms basic form before
  assert.ok(java.includes('web.loadUrl("http://"+ip+path(operation));return;'))
  assert.ok(java.includes('current==4||current==5||(current==13&&(finalIndex==2||finalIndex==3))'))
  assert.ok(!java.includes('bandProbeAttempted'))
+})
+
+test('Resume at configured address verifies all core steps and audits optional remote before save',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ const ui=await readFile('src/pages/Automate.tsx','utf8')
+ const bridge=await readFile('android/app/src/main/java/br/com/staelrichard/configure/MainActivity.java','utf8')
+ assert.ok(java.includes('if(resumeAfterCore){ip="192.168.200.254";preSaveReadback=true;}'))
+ assert.ok(java.includes('int[] coreSteps={3,6,4,5,8,9}'))
+ assert.ok(java.includes('load("remoteAudit",path("remoteAudit"),"verify")'))
+ assert.ok(java.includes('stop("remote_wan_enabled"'))
+ assert.ok(java.includes('stop("remote_readback"'))
+ assert.ok(ui.includes('resumeAfterCore:resume&&resumeWan&&resumeCore'))
+ assert.ok(bridge.includes('params.optBoolean("resumeAfterCore",false)?"192.168.200.254":"192.168.1.1"'))
+})
+
+test('Both native paths gate HTTP behind verified firewall and one authorized write',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ assert.ok(java.includes('case 9: if(remoteRequested){startBenchFirewall();}'))
+ assert.ok(java.includes('if(remoteRequested){startBenchFirewall();}else{current=14;load("remoteAudit"'))
+ assert.ok(java.includes('case 15: firewallConfirmed=true;current=14;load("remoteAudit"'))
+ assert.ok(java.includes('!remoteRequested||!firewallConfirmed||remoteWriteAttempted'))
+ assert.ok(java.includes('remoteWriteAttempted=true'))
+ assert.ok(java.includes('case 14: remoteConfirmed=true;startSave();'))
+ assert.ok(java.includes('remoteRequested&&(!firewallConfirmed||!remoteConfirmed)'))
+ assert.ok(java.includes('finalIndex==finalOps.length?"firewallVerify":"remoteVerify"'))
 })

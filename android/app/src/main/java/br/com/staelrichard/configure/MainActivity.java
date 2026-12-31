@@ -111,9 +111,11 @@ public final class MainActivity extends Activity {
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
             if ("hello".equals(type)) {
-                JSONObject info=LocalProbe.result("hello");info.put("version","0.4.4-lab");info.put("automation",true);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+                JSONObject info=LocalProbe.result("hello");info.put("version","0.4.6-lab");info.put("automation",true);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
             } else if ("automate".equals(type)) {
-                if (automationReply != null || busy.get() || !"192.168.1.1".equals(ip) || !AutomationJob.put(request.optJSONObject("parameters"))) {
+                JSONObject params=request.optJSONObject("parameters");
+                String expectedIp=params!=null&&params.optBoolean("resumeAfterCore",false)?"192.168.200.254":"192.168.1.1";
+                if (automationReply != null || busy.get() || !expectedIp.equals(ip) || !AutomationJob.put(params)) {
                     send(reply,id,LocalProbe.result("error"));return;
                 }
                 automationReply=reply;automationId=id;
