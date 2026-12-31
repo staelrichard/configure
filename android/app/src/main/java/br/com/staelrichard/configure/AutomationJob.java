@@ -1,0 +1,21 @@
+package br.com.staelrichard.configure;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+final class AutomationJob {
+    static JSONObject pending;
+    static boolean valid(JSONObject p) {
+        if (p == null) return false;
+        String vlan=p.optString("vlan"), ssid=p.optString("ssid"), wifi=p.optString("wifiPassword");
+        try {
+            if (!vlan.matches("[0-9]{1,4}") || Integer.parseInt(vlan)<1 || Integer.parseInt(vlan)>4094) return false;
+            if (ssid.trim().isEmpty() || ssid.getBytes(StandardCharsets.UTF_8).length>27 || wifi.length()<8 || wifi.length()>63) return false;
+            for(String k:new String[]{"admin","adminPassword","newPassword","pppoeUser","pppoePassword"}) {
+                String v=p.optString(k); if(v.trim().isEmpty() || v.length()>128 || v.indexOf('\n')>=0 || v.indexOf('\r')>=0) return false;
+            }
+            String n=p.optString("newPassword");
+            return n.length()>=8 && !n.equals(p.optString("adminPassword"));
+        } catch(Exception e){return false;}
+    }
+    static synchronized boolean put(JSONObject p){if(pending!=null||!valid(p))return false;pending=p;return true;}
+    static synchronized JSONObject take(){JSONObject p=pending;pending=null;return p;}
+}

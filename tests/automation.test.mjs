@@ -1,0 +1,60 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {runInNewContext} from 'node:vm'
+const script=await readFile('android/app/src/main/automation/vsol.js','utf8')
+function fixture(endpoint,fields,button='Entrar',hostname='192.168.1.1'){
+ let clicks=0
+ const list=Object.entries(fields).map(([name,value])=>({name,value:typeof value==='object'?value.value:value,type:typeof value==='object'?value.type:'text',tagName:'INPUT',disabled:false,getClientRects:()=>[{}],dispatchEvent(){},focus(){}}))
+ const btn={name:'submit',type:'submit',value:button,tagName:'INPUT',getClientRects:()=>[{}],click(){clicks++}}
+ list.push(btn)
+ const form={elements:list,getAttribute:k=>k==='action'?endpoint:k==='method'?'post':null}
+ const context={URL,location:{hostname,protocol:'http:',port:'',origin:'http://'+hostname,href:'http://'+hostname+'/admin/login.asp'},document:{forms:[form]},getComputedStyle:()=>({visibility:'visible'}),Event:class{},setTimeout:f=>f()}
+ function run(step,data){return runInNewContext('(()=>{const STEP_ARG='+JSON.stringify(step)+';const DATA_ARG='+JSON.stringify(data)+';return ('+script+');})()',context).code}
+ return {run,list,clicks:()=>clicks}
+}
+const loginFields={username1:'',psd1:{value:'',type:'password'},username:{value:'',type:'hidden'},psd:{value:'',type:'hidden'},verification_code:'',csrftoken:{value:'TEST-TOKEN',type:'hidden'}}
+test('Login integrated: only submits after captcha, exact form and token',()=>{
+ const f=fixture('/boaform/admin/formLogin',loginFields);const data={admin:'testing',adminPassword:'sample-password'}
+ assert.equal(f.run('loginPrepare',data),'captcha');assert.equal(f.clicks(),0)
+ assert.equal(f.run('loginSend',data),'captcha_empty');assert.equal(f.clicks(),0)
+ f.list.find(x=>x.name==='verification_code').value='ABCD'
+ assert.equal(f.run('loginSend',data),'submitted');assert.equal(f.clicks(),1)
+})
+test('No submission for unknown origin, endpoint, token, or hidden password',()=>{
+ const data={admin:'testing',adminPassword:'sample-password'}
+ for(const [f,expected] of [
+  [fixture('/boaform/admin/formLogin',loginFields,'Entrar','example.com'),'origin'],
+  [fixture('/unknown',loginFields),'form_login'],
+  [fixture('/boaform/admin/formLogin',{...loginFields,csrftoken:{value:'',type:'hidden'}}),'token'],
+  [fixture('/boaform/admin/formLogin',{...loginFields,psd1:{value:'',type:'hidden'}}),'field_psd1']
+ ]){assert.equal(f.run('loginSend',data),expected);assert.equal(f.clicks(),0)}
+})
+test('Password change fills only original visible inputs, never assumes encoding',()=>{
+ const f=fixture('/boaform/admin/formLogPassCheck',{oldPasswd:{value:'',type:'password'},newPasswd:{value:'',type:'password'},affirmPasswd:{value:'',type:'password'},csrftoken:'token'},'Aplicar Mudanças')
+ assert.equal(f.run('password',{adminPassword:'old-pass',newPassword:'new-pass'}),'submitted')
+ assert.equal(f.clicks(),1);assert.equal(f.list.find(e=>e.name==='affirmPasswd').value,'new-pass')
+})
+test('WLAN wrong index or region stops before submission; no preset guessing',()=>{
+ const fields={wlan_idx:{value:'0',type:'hidden'},regDomain:'14',csrftoken:'token'}
+ const f=fixture('/boaform/admin/formWlanSetup',fields,'Apply Changes')
+ assert.equal(f.run('wifi',{band:'1',ssid:'Rede'}),'band_selection');assert.equal(f.clicks(),0)
+ const g=fixture('/boaform/admin/formWlanSetup',{...fields,regDomain:'99'},'Apply Changes')
+ assert.equal(g.run('wifi',{band:'0',ssid:'Rede'}),'regulatory_domain');assert.equal(g.clicks(),0)
+})
+test('LAN sets pool ending .253, not the router itself',()=>{
+ const fields={uIp:'192.168.1.1',uMask:'255.255.255.0',uDhcpType:'1',dhcpRangeStart:'192.168.1.2',dhcpRangeEnd:'192.168.1.254',ipMaskMode:'0',ulTime:'86400',ipv4landnsmode:'2',csrftoken:'test'}
+ const f=fixture('/boaform/formDhcpServer',fields,'Apply Changes')
+ assert.equal(f.run('lan',{}),'submitted')
+ assert.equal(f.run('lanVerify',{}),'verified');assert.equal(f.list.find(e=>e.name==='dhcpRangeEnd').value,'192.168.200.253')
+})
+test('WAN creation requires actual credential inputs, does not encode directly and never deletes',()=>{
+ const fields={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:'100',vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:'531',action:{value:'sv',type:'hidden'},encodePppUserName:{value:'',type:'hidden'},encodePppPassword:{value:'',type:'hidden'},pppUsername:'',pppPassword:{value:'',type:'password'},csrftoken:'test'}
+ const data={pppoeUser:'bench-user',pppoePassword:'bench-password',vlan:'200'}
+ const f=fixture('/boaform/admin/formEthernet',fields,'Add')
+ assert.equal(f.run('wan',data),'submitted');assert.equal(f.clicks(),1)
+ assert.equal(f.list.find(e=>e.name==='lkname').value,'new')
+ assert.equal(f.list.find(e=>e.name==='encodePppPassword').value,'')
+ const g=fixture('/boaform/admin/formEthernet',{...fields,action:{value:'delete',type:'hidden'}},'Add')
+ assert.equal(g.run('wan',data),'hidden_action');assert.equal(g.clicks(),0)
+})

@@ -28,6 +28,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private WebView web;
+    private JavaScriptReplyProxy automationReply;
+    private String automationId;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -81,14 +83,21 @@ public final class MainActivity extends Activity {
     }
 
     private void handle(String raw, JavaScriptReplyProxy reply) {
-        if (raw == null || raw.length() > 512) return;
+        if (raw == null || raw.length() > 4096) return;
         try {
             JSONObject request = new JSONObject(raw);
             String id = request.optString("id");
             String ip = request.optString("ip");
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
-            if ("openLogin".equals(type) || "openPage".equals(type)) {
+            if ("automate".equals(type)) {
+                if (automationReply != null || busy.get() || !"192.168.1.1".equals(ip) || !AutomationJob.put(request.optJSONObject("parameters"))) {
+                    send(reply,id,LocalProbe.result("error"));return;
+                }
+                automationReply=reply;automationId=id;
+                try{startActivityForResult(new Intent(this,AutomationActivity.class),431);}
+                catch(Exception e){AutomationJob.take();automationReply=null;automationId=null;send(reply,id,LocalProbe.result("error"));}
+            } else if ("openLogin".equals(type) || "openPage".equals(type)) {
                 String path = "openLogin".equals(type) ? "/admin/login.asp" : request.optString("path");
                 if (!allowedPage(path)) { send(reply, id, LocalProbe.result("error")); return; }
                 try {
@@ -107,6 +116,13 @@ public final class MainActivity extends Activity {
                 });
             }
         } catch (Exception ignored) { /* Invalid requests never execute. */ }
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=431||automationReply==null)return;
+        JSONObject out=LocalProbe.result("automation");
+        try{if(resultCode==RESULT_OK&&data!=null)out.put("steps",new org.json.JSONArray(data.getStringExtra("steps")));else out.put("steps",new org.json.JSONArray());}catch(Exception ignored){}
+        send(automationReply,automationId,out);automationReply=null;automationId=null;
     }
     private static boolean allowedPage(String path) {
         return "/admin/login.asp".equals(path) || "/net_eth_links.asp".equals(path)

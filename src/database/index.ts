@@ -1,5 +1,5 @@
 import type {Defaults, Equipment, RecordEntry} from '../types'
-export const initialEquipment:Equipment = {id:'vsol-2802',manufacturer:'VSOL',model:'2802',variant:'V2802DAC',ip:'192.168.1.1',adminUser:'',auth:'Login web com verificação manual',saveMethod:'Salvar como padrão (pendente de teste)',verifyMethod:'Leitura após reinício (pendente)',notes:'HW V4.2G / FW de referência V3.2.00-250212. Automação ainda bloqueada.',adapterKey:'vsol-2802'}
+export const initialEquipment:Equipment = {id:'vsol-2802',manufacturer:'VSOL',model:'2802',variant:'V2802DAC',ip:'192.168.1.1',adminUser:'',auth:'Login web com verificação manual',saveMethod:'Salvar como padrão (pendente de teste)',verifyMethod:'Leitura após reinício (pendente)',notes:'HW V4.2G / FW de referência V3.2.00-250212. Automação experimental no Android; validação física pendente.',adapterKey:'vsol-2802'}
 export const initialDefaults:Defaults = {vlan:'',ssidPrefix:'',theme:'dark'}
 export type Data = {equipment:Equipment[]; defaults:Defaults; history:RecordEntry[]}
 export const initialData:Data={equipment:[initialEquipment],defaults:initialDefaults,history:[]}

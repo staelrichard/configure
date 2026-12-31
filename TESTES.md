@@ -1,7 +1,9 @@
-# Verificação CONFIGURE 0.2.1-lab
-- TypeScript: OK.
-- Vite e geração de assets Android: OK.
-- Testes estruturais Node: 4/4 OK (validação de perfil, ponte nativa simulada, CSP/assets e roteiro).
-- O smoke test Playwright foi tentado nesta sessão, porém o executável Chromium instalado é um script sem o binário correspondente; teste não concluído. O workflow instala Chromium antes dos testes.
-- APK não compilado neste ambiente: ausência de Gradle e SDK Android. O workflow GitHub Actions foi incluído, mas ainda não executado.
-- Comunicação física, login, alteração de configuração, reconexão, persistência e instalação Android: não validadas. O usuário deve realizar teste em bancada.
+# CONFIGURE 0.3.0-lab — verificação
+
+- TypeScript e build Vite / assets Android: OK.
+- Testes Node do motor de formulários com fixtures fictícias: login/captcha, bloqueio de origem, endpoint, token/campo oculto, troca de senha, seleção de banda/região, DHCP, WAN sem exclusão.
+- Testes estruturais: perfil, ponte simulada, CSP e roteiro manual.
+- Chromium local indisponível (binário ausente); smoke test de interface será executado pelo workflow.
+- Gradle/SDK ausentes no ambiente local; APK e Activity Java ainda precisam compilar no GitHub.
+- Teste físico 0.3.0 não realizado. Em 0.2.1 o técnico confirmou GET 302 e abertura do login, não a execução automatizada.
+- Persistência após reinício e salvar padrão, remoção de WAN original e gerenciamento remoto: não implementados.
