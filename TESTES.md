@@ -1,4 +1,10 @@
-# CONFIGURE 0.4.7-lab — resultados
+# CONFIGURE 0.5.0-lab — resultados
+- TypeScript, Vite, assets Android, 28 testes Node: OK.
+- Novo teste do desafio visível, rejeição de desafio oculto/código inválido, ordem 5 GHz antes de LAN/2.4 GHz, armazenamento cifrado e rolagem.
+- Compilação do APK e smoke Chromium dependem do GitHub Actions. Teste físico da sequência, OCR e retomada ainda pendente.
+- Relatório físico da 0.4.7: leituras core e opcionais confirmadas após salvar; não comprova reinício nem configuração de futuros resets.
+
+## Histórico anterior
 - Na ONT real com 0.4.0: login de fábrica, troca de senha e login com nova senha confirmados pelo técnico; relatório estrutural retornou nomes reais dos campos. WAN interrompida antes de envio em button_wan; demais etapas pendentes. Não é necessário repetir reset para este estado.
 - Na ONT real com 0.4.1: login com senha atual em retomada confirmado; WAN interrompida por hidden_action antes de clicar.
 - Na ONT real com 0.4.2: WAN gravada e confirmada por leitura; Wi-Fi 2.4 GHz interrompido por band_selection antes de envio.

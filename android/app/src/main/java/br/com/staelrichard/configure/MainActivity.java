@@ -111,13 +111,22 @@ public final class MainActivity extends Activity {
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
             if ("hello".equals(type)) {
-                JSONObject info=LocalProbe.result("hello");info.put("version","0.4.7-lab");info.put("automation",true);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+                JSONObject info=LocalProbe.result("hello");info.put("version","0.5.0-lab");info.put("automation",true);info.put("profileSaved",CredentialProfile.exists(this));info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+            } else if ("profileClear".equals(type)) {
+                try{CredentialProfile.clear(this);send(reply,id,LocalProbe.result("profile_cleared"));}
+                catch(Exception e){send(reply,id,LocalProbe.result("error"));}
             } else if ("automate".equals(type)) {
                 JSONObject params=request.optJSONObject("parameters");
                 String expectedIp=params!=null&&params.optBoolean("resumeAfterCore",false)?"192.168.200.254":"192.168.1.1";
-                if (automationReply != null || busy.get() || !expectedIp.equals(ip) || !AutomationJob.put(params)) {
+                if (automationReply != null || busy.get() || !expectedIp.equals(ip) || params==null) {
                     send(reply,id,LocalProbe.result("error"));return;
                 }
+                try{
+                    if(params.optBoolean("useSavedProfile",false))CredentialProfile.hydrate(this,params);
+                    if(!AutomationJob.valid(params)){send(reply,id,LocalProbe.result("error"));return;}
+                    if(params.optBoolean("rememberProfile",false)&&!params.optBoolean("useSavedProfile",false))CredentialProfile.remember(this,params);
+                    if(!AutomationJob.put(params)){send(reply,id,LocalProbe.result("error"));return;}
+                }catch(Exception ex){send(reply,id,LocalProbe.result("error"));return;}
                 automationReply=reply;automationId=id;
                 try{startActivityForResult(new Intent(this,AutomationActivity.class),431);}
                 catch(Exception e){AutomationJob.take();automationReply=null;automationId=null;send(reply,id,LocalProbe.result("error"));}

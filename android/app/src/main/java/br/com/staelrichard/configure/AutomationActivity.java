@@ -6,6 +6,12 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.LinkProperties;
+import android.net.LinkAddress;
+import android.net.wifi.WifiManager;
+import android.net.wifi.WifiInfo;
+import android.content.pm.PackageManager;
+import android.Manifest;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +27,13 @@ import android.webkit.WebViewClient;
 import android.webkit.WebResourceError;
 import android.widget.*;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
@@ -48,13 +61,30 @@ public final class AutomationActivity extends Activity {
     private int current=0, generation=0, activeNavigation=0, submittedFromNav=-1;
     private boolean processing=false, finished=false, changed=false, bound=false, waitingCaptcha=false, waitingReconnect=false;
     private WebView web;
-    private TextView title,log;
+    private TextView title,log,reconnectInfo;
+    private ScrollView logScroll;
+    private Button wifiSettings;
+    private final StringBuilder liveLog=new StringBuilder();
+    private boolean foreground=false,reconnectExpected5=false,manualCaptchaOnly=false,autoLoginInFlight=false;
+    private String captchaCode="";
+    private long reconnectAutoNotBefore=0;
+    private TextRecognizer recognizer;
+    private final Runnable reconnectPoll=new Runnable(){
+        @Override public void run(){
+            if(finished||!waitingReconnect)return;
+            if(foreground&&reconnectExpected5&&android.os.SystemClock.elapsedRealtime()>=reconnectAutoNotBefore&&onExpectedWifi()&&bindWifi()){
+                continueReconnect();return;
+            }
+            handler.postDelayed(this,1800);
+        }
+    };
     private Button action,exit;
     private ConnectivityManager cm;
     private Network previousNetwork;
     private final Runnable timeout=()->{
         if(finished)return;
         if(scanActive){scanNext("Sem resposta");return;}
+        if(operation.equals("loginSend")&&autoLoginInFlight){fallbackLogin();return;}
         if(operation.equals("wan")&&phase.equals("response")){
             web.evaluateJavascript("window.__configureWanCommit || 'unknown'",raw->{
                 if(finished)return;
@@ -98,7 +128,13 @@ public final class AutomationActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(12,12,12,12);
         root.setBackgroundColor(Color.rgb(16,27,44));
         title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(19);root.addView(title);
-        log=new TextView(this);log.setTextColor(Color.LTGRAY);log.setTextSize(13);log.setTextIsSelectable(true);log.setMaxLines(8);log.setVerticalScrollBarEnabled(true);log.setMovementMethod(new android.text.method.ScrollingMovementMethod());root.addView(log);
+        logScroll=new ScrollView(this);logScroll.setFillViewport(false);
+        log=new TextView(this);log.setTextColor(Color.LTGRAY);log.setTextSize(13);
+        logScroll.addView(log,new ScrollView.LayoutParams(-1,-2));
+        root.addView(logScroll,new LinearLayout.LayoutParams(-1,(int)(150*getResources().getDisplayMetrics().density)));
+        reconnectInfo=new TextView(this);reconnectInfo.setTextColor(Color.WHITE);reconnectInfo.setTextSize(15);reconnectInfo.setVisibility(android.view.View.GONE);root.addView(reconnectInfo);
+        wifiSettings=new Button(this);wifiSettings.setText("Abrir configurações Wi-Fi");wifiSettings.setVisibility(android.view.View.GONE);
+        wifiSettings.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));}catch(Exception ignored){}});root.addView(wifiSettings);
         action=new Button(this);action.setVisibility(android.view.View.GONE);root.addView(action);
         exit=new Button(this);exit.setText("Interromper e registrar");exit.setOnClickListener(v->{if(!finished)stop("cancelled","Execução interrompida pelo técnico; gravações anteriores não são desfeitas.");else returnResult();});root.addView(exit);
         web=new WebView(this);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
@@ -114,7 +150,11 @@ public final class AutomationActivity extends Activity {
         web.setOnTouchListener((v,event)->!waitingCaptcha);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebChromeClient(new WebChromeClient(){
-            @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result){result.confirm();return true;}
+            @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result){
+                result.confirm();
+                if(autoLoginInFlight&&operation.equals("loginSend")&&message!=null&&message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(código|codigo|captcha|verification code|check code).*"))handler.post(()->{if(!finished&&autoLoginInFlight)fallbackLogin();});
+                return true;
+            }
             @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result){String m=message==null?"":message.toLowerCase(java.util.Locale.ROOT);
                 if(!finished&&allowed(Uri.parse(url))&&phase.equals("response")&&((current==11&&deleteRequested&&operation.equals("wanDelete")&&m.matches("(?s).*(excluir|delete|remover).*"))||(current==10&&saveRequested&&operation.equals("save")&&m.matches("(?s).*(padrão|default).*")))){result.confirm();return true;}
                 result.cancel();stop("confirmation","Firmware solicitou confirmação adicional. Nenhuma confirmação automática foi dada.");return true;}
@@ -158,12 +198,16 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.7 · "+(finished?"Execução encerrada":labels[current]));
-        StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
-        log.setText(s.toString());
+        title.setText("CONFIGURE 0.5.0 · "+(finished?"Execução encerrada":labels[current]));
+        log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
-    private void mark(String state,String msg){states[current]=state;messages[current]=msg;show();}
-    private boolean isWifiWrite(){return (current==4||current==5||current==8||current==9)&&phase.equals("response");}
+    private void mark(String state,String msg){
+        if(!state.equals(states[current])||!msg.equals(messages[current])){
+            liveLog.append(labels[current]).append(": ").append(current==12&&msg.length()>110?"Estrutura registrada no relatório.":msg).append("\n");
+        }
+        states[current]=state;messages[current]=msg;show();
+    }
+    private boolean isWifiWrite(){return (current==4||current==5||current==8||current==9)&&(phase.equals("response")||operation.equals("wifiVerify")||operation.equals("securityVerify"));}
     private void scanNext(String outcome){
         if(!scanActive||finished)return;
         if(outcome!=null){diagnostics.append(scanPaths[scanIndex]).append(": ").append(outcome).append(" | ");scanIndex++;}
@@ -179,8 +223,9 @@ public final class AutomationActivity extends Activity {
             remoteWriteAttempted=true;
         }
         if(op.equals("firewall")&&!remoteRequested){stop("firewall_not_authorized","Firewall de bancada não autorizado.");return;}
-        generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;action.setVisibility(android.view.View.GONE);
-        operation=op;phase=nextPhase;radioSelecting=false;wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
+        generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;hideReconnect();action.setVisibility(android.view.View.GONE);
+        operation=op;phase=nextPhase;radioSelecting=false;
+        if(op.equals("loginPrepare")){manualCaptchaOnly=false;autoLoginInFlight=false;captchaCode="";}wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
         if(op.startsWith("wifi")||op.startsWith("security")){
             // Exact 302 navigation captured by the technician in the 2.4 GHz menu.
             // Select the radio even before readback/reconnect; then confirm its form.
@@ -218,13 +263,15 @@ public final class AutomationActivity extends Activity {
         if(phase.equals("response")){
             if(activeNavigation<=submittedFromNav){handler.postDelayed(timeout,25000);return;}
             if(operation.equals("loginSend")){
-                if(current==0&&"/formAdminPSK.asp".equals(p)){mark("done","Redirecionamento de troca obrigatória confirmado.");current=1;operation="password";phase="prepare";evaluate("password");return;}
+                if(current==0&&"/formAdminPSK.asp".equals(p)){autoLoginInFlight=false;mark("done","Redirecionamento de troca obrigatória confirmado.");current=1;operation="password";phase="prepare";evaluate("password");return;}
                 if((current==2||current==7||current==13||!reconnectOp.isEmpty())&&"/mobile/index_mobile.asp".equals(p)){
+                    autoLoginInFlight=false;
                     if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
                     if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
                     if(current==7){operation="lanVerify";load(operation,path(operation),"verify");return;}
                     if(!resumeAfterLogin){states[1]="done";messages[1]="Nova senha autenticada.";}mark("done",resumeAfterLogin?"Sessão autenticada com senha atual, sem nova troca.":"Sessão autenticada após a troca.");current=12;scanActive=true;scanIndex=0;scanNext(null);return;
                 }
+                if(autoLoginInFlight&&("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p))){fallbackLogin();return;}
                 stop("login_response","Resposta de login não reconhecida. Verifique o código/credencial e o estado da ONT.");return;
             }
             if(operation.equals("password")){
@@ -247,6 +294,8 @@ public final class AutomationActivity extends Activity {
     private JSONObject data(String op)throws Exception{
         JSONObject d=new JSONObject();
         if(op.startsWith("login")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(current==0?"adminPassword":"newPassword"));}
+        if(op.equals("loginPrepare"))d.put("autoCaptcha",!manualCaptchaOnly);
+        if(op.equals("loginFill"))d.put("captchaCode",captchaCode);
         if(op.equals("password")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));}
         if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
         if(op.equals("radioCheck"))d.put("band",radioIndex());
@@ -311,7 +360,7 @@ public final class AutomationActivity extends Activity {
                     }
                     if(op.equals("wanDeletePlan")){
                         if(code.equals("wan_delete_ready")&&response.optString("candidate").matches("[A-Za-z0-9_.-]{1,64}")&&!response.optString("candidate").equals(originalWan)){newWan=response.optString("candidate");load("wanDelete",path("wanDelete"),"prepare");return;}
-                        mark("cancelled","Identidade da WAN original/nova não confirmada; sem exclusão.");current=4;load("wifi",path("wifi"),"prepare");return;
+                        mark("cancelled","Identidade da WAN original/nova não confirmada; sem exclusão.");current=8;load("wifi",path("wifi"),"prepare");return;
                     }
                     if(code.equals("wan_selected")){
                         if(++wanSelection>(resumeAfterWan?8:1)){stop(code,"Seleção não confirmada; não será repetida.");return;}
@@ -325,13 +374,14 @@ public final class AutomationActivity extends Activity {
                         handler.postDelayed(()->{if(!finished&&!processing&&generation==gen&&activeNavigation==nav)loaded(web.getUrl());},950);
                         return;
                     }
-                    if("captcha".equals(code)||"captcha_empty".equals(code)){
-                        handler.removeCallbacks(timeout);waitingCaptcha=true;
-                        mark("running","Digite somente o código de verificação exibido abaixo.");
-                        action.setText("Enviar código e continuar");action.setVisibility(android.view.View.VISIBLE);
-                        action.setOnClickListener(v->{if(!waitingCaptcha)return;waitingCaptcha=false;action.setVisibility(android.view.View.GONE);operation="loginSend";evaluate("loginSend");});
-                        return;
+                    if("captcha_image".equals(code)&&op.equals("loginPrepare")&&!manualCaptchaOnly){
+                        readLocalCaptcha(response.optString("image"),response.optInt("length",0));return;
                     }
+                    if("captcha_ready".equals(code)&&!manualCaptchaOnly){
+                        captchaCode="";autoLoginInFlight=true;
+                        mark("running","Código de verificação lido localmente. Autenticando…");operation="loginSend";evaluate("loginSend");return;
+                    }
+                    if("captcha".equals(code)||"captcha_empty".equals(code)){manualCaptcha();return;}
                     if("submitted".equals(code)){
                         phase="response";operation=op;submittedFromNav=navAtEval;
                         if(!op.equals("loginSend"))changed=true;
@@ -344,17 +394,48 @@ public final class AutomationActivity extends Activity {
             });
         }catch(Exception e){processing=false;stop("script","Falha interna na preparação.");}
     }
+    private void manualCaptcha(){
+        processing=false;handler.removeCallbacks(timeout);waitingCaptcha=true;manualCaptchaOnly=true;autoLoginInFlight=false;captchaCode="";
+        mark("running","Leitura automática não confirmada. Digite apenas o código de verificação exibido.");
+        action.setText("Enviar código e continuar");action.setVisibility(android.view.View.VISIBLE);
+        action.setOnClickListener(v->{if(!waitingCaptcha)return;waitingCaptcha=false;action.setVisibility(android.view.View.GONE);operation="loginSend";evaluate("loginSend");});
+    }
+    private void fallbackLogin(){
+        if(finished)return;autoLoginInFlight=false;
+        load("loginPrepare","/admin/login.asp","prepare");
+        manualCaptchaOnly=true;
+    }
+    private void readLocalCaptcha(String image,int length){
+        if(image.isEmpty()||image.length()>180000){manualCaptcha();return;}
+        final Bitmap bitmap;
+        try{byte[] bytes=Base64.decode(image,Base64.DEFAULT);bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.length);}
+        catch(Exception e){manualCaptcha();return;}
+        if(bitmap==null||bitmap.getWidth()>1000||bitmap.getHeight()>400){manualCaptcha();return;}
+        processing=true;handler.removeCallbacks(timeout);final int gen=++generation;
+        mark("running","Lendo imagem de verificação no aparelho…");
+        handler.postDelayed(()->{if(!finished&&processing&&gen==generation){generation++;manualCaptcha();}},12000);
+        try{
+            if(recognizer==null)recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener(this,text->{
+                if(finished||gen!=generation)return;
+                processing=false;String candidate=text.getText().trim().replaceAll("\\s+","");
+                if(!candidate.matches("[A-Za-z0-9]{4,8}")||(length>=4&&length<=8&&candidate.length()!=length)){manualCaptcha();return;}
+                captchaCode=candidate;evaluate("loginFill");
+            }).addOnFailureListener(this,error->{if(!finished&&gen==generation)manualCaptcha();})
+            .addOnCompleteListener(task->bitmap.recycle());
+        }catch(Exception e){bitmap.recycle();manualCaptcha();}
+    }
     private void verified(){
         mark("done",current==3&&resumeAfterWan?"Retomada: WAN existente conferida. Nenhuma nova gravação.":"Parâmetros conferidos na leitura posterior.");
         switch(current){
             case 3: if(deleteRequested&&!originalWan.isEmpty()){current=11;load("wanDeletePlan",path("wanDeletePlan"),"prepare");}
-                else{if(!deleteRequested){states[11]="cancelled";messages[11]=resumeAfterWan?"Retomada: nenhuma WAN será removida.":"Exclusão não autorizada.";}current=4;load("wifi",path("wifi"),"prepare");}break;
-            case 11: current=4;load("wifi",path("wifi"),"prepare");break;
+                else{if(!deleteRequested){states[11]="cancelled";messages[11]=resumeAfterWan?"Retomada: nenhuma WAN será removida.":"Exclusão não autorizada.";}current=8;load("wifi",path("wifi"),"prepare");}break;
+            case 11: current=8;load("wifi",path("wifi"),"prepare");break;
             case 4: current=5;load("security",path("security"),"prepare");break;
-            case 5: current=6;load("lan",path("lan"),"prepare");break;
-            case 7: states[6]="done";messages[6]="LAN confirmada no novo endereço.";current=8;load("wifi",path("wifi"),"prepare");break;
+            case 5: finishCore();break;
+            case 7: states[6]="done";messages[6]="LAN confirmada no novo endereço.";current=4;load("wifi",path("wifi"),"prepare");break;
             case 8: current=9;load("security",path("security"),"prepare");break;
-            case 9: if(remoteRequested){startBenchFirewall();}else{states[14]="cancelled";states[15]="cancelled";messages[14]=messages[15]="Não autorizado; sem alteração de acesso remoto/firewall.";startSave();}break;
+            case 9: current=6;load("lan",path("lan"),"prepare");break;
             case 14: remoteConfirmed=true;startSave();break;
             case 15: firewallConfirmed=true;current=14;load("remoteAudit",path("remoteAudit"),"verify");break;
             case 13:
@@ -370,6 +451,9 @@ public final class AutomationActivity extends Activity {
             default: stop("sequence","Etapa inesperada.");
         }
     }
+    private void finishCore(){
+        if(remoteRequested){startBenchFirewall();}else{current=14;load("remoteAudit",path("remoteAudit"),"verify");}
+    }
     private void startBenchFirewall(){
         firewallConfirmed=false;remoteConfirmed=false;current=15;
         load("firewall",path("firewall"),"prepare");
@@ -380,36 +464,99 @@ public final class AutomationActivity extends Activity {
         if(saveRequested){load("save",path("save"),"prepare");}
         else{states[10]="cancelled";messages[10]="Salvamento como padrão não autorizado.";complete("Configuração lida; padrão não alterado.");}
     }
+    private String fiveSsid(){return job.optString("ssid")+"_5G";}
+    private String knownWifiSsid(){
+        try{WifiInfo info=((WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE)).getConnectionInfo();String name=info.getSSID();if(name==null||name.equals("<unknown ssid>"))return "";return name.startsWith("\"")&&name.endsWith("\"")?name.substring(1,name.length()-1):name;}catch(Exception ignored){return "";}
+    }
+    private boolean onExpectedWifi(){
+        try{
+            WifiManager manager=(WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+            WifiInfo info=manager.getConnectionInfo();
+            String ssid=info.getSSID();
+            if(ssid==null)return false;
+            if(ssid.startsWith("\"")&&ssid.endsWith("\""))ssid=ssid.substring(1,ssid.length()-1);
+            if(!fiveSsid().equals(ssid)||info.getFrequency()<4900)return false;
+            return hasTargetSubnet();
+        }catch(Exception e){return false;}
+    }
+    private boolean hasTargetSubnet(){
+        try{
+            String prefix=ip.equals("192.168.200.254")?"192.168.200.":"192.168.1.";
+            for(Network n:cm.getAllNetworks()){
+                NetworkCapabilities caps=cm.getNetworkCapabilities(n);
+                if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
+                LinkProperties links=cm.getLinkProperties(n);if(links==null)continue;
+                for(LinkAddress la:links.getLinkAddresses()){
+                    String address=la.getAddress().getHostAddress();
+                    if(address.startsWith(prefix)&&!address.equals(ip))return true;
+                }
+            }
+        }catch(Exception ignored){}
+        return false;
+    }
+    private void hideReconnect(){
+        handler.removeCallbacks(reconnectPoll);
+        if(reconnectInfo!=null){reconnectInfo.setText("");reconnectInfo.setVisibility(android.view.View.GONE);}
+        if(wifiSettings!=null)wifiSettings.setVisibility(android.view.View.GONE);
+    }
+    private void continueReconnect(){
+        if(!waitingReconnect||finished)return;
+        if(!hasTargetSubnet()||!bindWifi()){
+            mark("running","Aguardando Wi-Fi e endereço IPv4 da ONT; confira a conexão antes de continuar.");return;
+        }
+        hideReconnect();load("loginPrepare","/admin/login.asp","prepare");
+    }
+    private void offerReconnect(boolean useFive,String text){
+        waitingReconnect=true;reconnectExpected5=useFive;
+        mark("running",text);
+        if(useFive){
+            // Password shown only temporarily in FLAG_SECURE Activity; never in logs or history.
+            reconnectInfo.setText("Conecte à rede: "+fiveSsid()+"\nSenha Wi-Fi: "+job.optString("wifiPassword")+"\nAguarde o novo endereço IP e volte ao CONFIGURE.");
+        }else reconnectInfo.setText("Reconecte à mesma rede Wi-Fi atual da ONT e retorne.");
+        reconnectInfo.setVisibility(android.view.View.VISIBLE);wifiSettings.setVisibility(android.view.View.VISIBLE);
+        action.setText(useFive?"Já estou conectado à rede 5 GHz":"Já reconectei — continuar");action.setVisibility(android.view.View.VISIBLE);
+        action.setOnClickListener(v->{
+            if(!waitingReconnect||finished)return;
+            if(useFive&&!onExpectedWifi()){
+                if(!knownWifiSsid().isEmpty()){mark("running","A rede 5 GHz ou o novo endereço IP ainda não foi confirmado. Confira o Wi-Fi e aguarde.");return;}
+                // Android can redact SSID when permission/location is off. Manual fallback is explicit.
+                new android.app.AlertDialog.Builder(this).setTitle("Confirmar rede 5 GHz")
+                    .setMessage("Confirme que o celular está conectado a "+fiveSsid()+". O Android não confirmou o SSID automaticamente.")
+                    .setNegativeButton("Voltar",null).setPositiveButton("Confirmo",(d,w)->continueReconnect()).show();
+            }else continueReconnect();
+        });
+        if(useFive&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},781);
+        }
+        handler.removeCallbacks(reconnectPoll);handler.postDelayed(reconnectPoll,1000);
+    }
     private void pauseWifi(){
-        reconnectOp=operation+"Verify";
-        generation++;processing=false;handler.removeCallbacks(timeout);waitingReconnect=true;web.stopLoading();
-        mark("running","Wi-Fi pode ter mudado. Reconecte pelo Android, com o novo SSID/senha se necessário.");
-        action.setText("Já reconectei — continuar leitura");action.setVisibility(android.view.View.VISIBLE);
-        action.setOnClickListener(v->{if(waitingReconnect&&bindWifi())load("loginPrepare","/admin/login.asp","prepare");});
+        reconnectOp=operation.endsWith("Verify")?operation:operation+"Verify";
+        generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
+        offerReconnect(ip.equals("192.168.200.254"),"Wi-Fi pode ter mudado. Reconecte para confirmar por leitura; a gravação não será repetida.");
     }
     private void pauseReboot(){
-        generation++;processing=false;handler.removeCallbacks(timeout);waitingReconnect=true;web.stopLoading();
+        generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
         mark("running","Salvamento solicitado; resultado ainda não comprovado. Aguarde a ONT e reconecte ao Wi-Fi.");
-        current=13;mark("running","Após reconectar, faremos novo login e leitura dos parâmetros.");
-        action.setText("Já reconectei — validar");action.setVisibility(android.view.View.VISIBLE);
-        action.setOnClickListener(v->{if(waitingReconnect&&bindWifi())load("loginPrepare","/admin/login.asp","prepare");});
+        current=13;reconnectAutoNotBefore=android.os.SystemClock.elapsedRealtime()+10000;
+        offerReconnect(true,"Após reconectar à rede 5 GHz, faremos login e leitura final dos parâmetros.");
     }
     private void complete(String message){
-        finished=true;generation++;handler.removeCallbacks(timeout);waitingCaptcha=false;waitingReconnect=false;
+        finished=true;generation++;handler.removeCallbacks(timeout);waitingCaptcha=false;waitingReconnect=false;hideReconnect();
         action.setVisibility(android.view.View.GONE);web.stopLoading();web.setVisibility(android.view.View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);job=null;exit.setText("Encerrar e salvar relatório");show();title.setText(message);
     }
     private void pauseReconnect(boolean lan){
         if(finished)return;generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
         mark("running","A alteração de LAN pode ter ocorrido; resultado ainda desconhecido.");
-        current=7;ip="192.168.200.254";waitingReconnect=true;
-        mark("running","Reconecte o Android ao Wi-Fi da ONT e volte. Não altere parâmetros manualmente.");
-        action.setText("Já reconectei — testar novo IP");action.setVisibility(android.view.View.VISIBLE);
-        action.setOnClickListener(v->{if(!waitingReconnect)return;if(!bindWifi()){mark("running","Wi-Fi não identificado. Reconecte e tente novamente.");return;}load("loginPrepare","/admin/login.asp","prepare");});
+        current=7;ip="192.168.200.254";
+        offerReconnect(true,"LAN alterada: conecte agora à rede 5 GHz configurada. O CONFIGURE continuará automaticamente quando o Android confirmar a rede e o novo IP.");
     }
+    @Override protected void onResume(){super.onResume();foreground=true;if(waitingReconnect){handler.removeCallbacks(reconnectPoll);handler.post(reconnectPoll);}}
+    @Override protected void onPause(){foreground=false;super.onPause();}
     private void stop(String code,String message){
         if(finished)return;finished=true;scanActive=false;generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;
-        handler.removeCallbacks(timeout);action.setVisibility(android.view.View.GONE);if(web!=null)web.stopLoading();
+        handler.removeCallbacks(timeout);hideReconnect();action.setVisibility(android.view.View.GONE);if(web!=null)web.stopLoading();
         if(web!=null)web.setVisibility(android.view.View.GONE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         mark("failed",message+" ["+code+"]");exit.setText("Encerrar e salvar relatório");
         job=null;
@@ -423,7 +570,7 @@ public final class AutomationActivity extends Activity {
     }
     @Override public void onBackPressed(){if(!finished)stop("cancelled","Execução interrompida; não repita a configuração sem conferir o estado.");else returnResult();}
     @Override protected void onDestroy(){
-        handler.removeCallbacksAndMessages(null);job=null;if(web!=null){web.stopLoading();web.destroy();}
+        handler.removeCallbacksAndMessages(null);if(recognizer!=null)recognizer.close();job=null;if(web!=null){web.stopLoading();web.destroy();}
         CookieManager.getInstance().removeAllCookies(null);
         if(bound&&cm!=null)try{cm.bindProcessToNetwork(previousNetwork);}catch(Exception ignored){}
         super.onDestroy();

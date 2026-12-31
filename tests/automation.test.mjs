@@ -203,3 +203,15 @@ test('Firewall low is independently verified before an authorized HTTP change; n
  assert.equal(r.run('remoteVerify',{}),'verified')
  assert.equal(r.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'verified');assert.equal(r.clicks(),1)
 })
+test('Displayed login challenge is filled without returning its value; hidden challenge ignored',()=>{
+ const data={admin:'testing',adminPassword:'sample-password',autoCaptcha:true}
+ const f=fixture('/boaform/admin/formLogin',{...loginFields,Create_Code:{value:'Ab12',type:'button'}})
+ assert.equal(f.run('loginPrepare',data),'captcha_ready')
+ assert.equal(f.list.find(e=>e.name==='verification_code').value,'Ab12')
+ assert.equal(f.clicks(),0)
+ assert.equal(f.run('loginSend',data),'submitted')
+ const hidden=fixture('/boaform/admin/formLogin',{...loginFields,Create_Code:{value:'Ab12',type:'hidden'}})
+ assert.equal(hidden.run('loginPrepare',data),'captcha')
+ assert.equal(hidden.clicks(),0)
+ assert.equal(hidden.run('loginFill',{...data,captchaCode:'bad!'}),'captcha')
+})

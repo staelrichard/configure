@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.4.7-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.0-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -90,7 +90,7 @@ test('Resume at configured address verifies all core steps and audits optional r
 
 test('Both native paths gate HTTP behind verified firewall and one authorized write',async()=>{
  const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
- assert.ok(java.includes('case 9: if(remoteRequested){startBenchFirewall();}'))
+ assert.ok(java.includes('case 5: finishCore();'))
  assert.ok(java.includes('if(remoteRequested){startBenchFirewall();}else{current=14;load("remoteAudit"'))
  assert.ok(java.includes('case 15: firewallConfirmed=true;current=14;load("remoteAudit"'))
  assert.ok(java.includes('!remoteRequested||!firewallConfirmed||remoteWriteAttempted'))
@@ -107,4 +107,14 @@ test('Save uses the captured GET page, not menu guessing, and requires explicit 
  assert.ok(java.includes('d.put("saveAuthorized",saveRequested)'))
  assert.ok(java.includes('window.__configureSaveCommit'))
  assert.ok(!java.includes('saveDiscover'))
+})
+test('Handoff sequence configures the other radio first and protects transient credentials',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ const profile=await readFile('android/app/src/main/java/br/com/staelrichard/configure/CredentialProfile.java','utf8')
+ assert.match(java,/case 8: current=9;load\("security"/)
+ assert.match(java,/case 9: current=6;load\("lan"/)
+ assert.match(java,/case 7: .*current=4;load\("wifi"/)
+ assert.match(java,/case 4: current=5;load\("security"/)
+ assert.ok(java.includes('FLAG_SECURE')&&java.includes('onExpectedWifi()')&&java.includes('fullScroll'))
+ assert.ok(profile.includes('AndroidKeyStore')&&profile.includes('AES/GCM/NoPadding'))
 })

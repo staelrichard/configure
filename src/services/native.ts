@@ -20,7 +20,7 @@ export async function nativeRequest(type:'probe'|'openLogin'|'openPage',ip:Local
 }
 
 import type {ExecutionStep,Parameters} from '../types'
-export type AutomationParameters=Parameters&{admin:string;adminPassword:string;newPassword:string;deleteOriginal?:boolean;saveDefault?:boolean;remoteLab?:boolean;resumeAfterLogin?:boolean;resumeAfterWan?:boolean;resumeAfterCore?:boolean}
+export type AutomationParameters=Parameters&{admin:string;adminPassword:string;newPassword:string;deleteOriginal?:boolean;saveDefault?:boolean;remoteLab?:boolean;resumeAfterLogin?:boolean;resumeAfterWan?:boolean;resumeAfterCore?:boolean;useSavedProfile?:boolean;rememberProfile?:boolean}
 export async function nativeAutomation(parameters:AutomationParameters):Promise<ExecutionStep[]>{
  const bridge=window.ConfigureNative
  if(!bridge)throw new Error('Disponível somente no aplicativo Android.')
@@ -41,7 +41,7 @@ export async function nativeAutomation(parameters:AutomationParameters):Promise<
  })
 }
 
-export type NativeInfo={available:boolean;version?:string;transport?:string;reason?:string}
+export type NativeInfo={available:boolean;version?:string;transport?:string;reason?:string;profileSaved?:boolean}
 let pendingInfo:Promise<NativeInfo>|null=null
 export function getNativeInfo(waitMs=2500):Promise<NativeInfo>{
  if(pendingInfo)return pendingInfo
@@ -52,18 +52,30 @@ async function readNativeInfo(waitMs:number):Promise<NativeInfo>{
  const deadline=Date.now()+waitMs
  while(!isNative()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100))
  const bridge=window.ConfigureNative
- if(!bridge||!isNative())return {available:false,reason:location.hostname==='appassets.androidplatform.net'?'Ponte nativa não carregada. Feche o CONFIGURE e abra novamente.':'Interface web/PWA. Instale e abra o APK 0.4.7.'}
+ if(!bridge||!isNative())return {available:false,reason:location.hostname==='appassets.androidplatform.net'?'Ponte nativa não carregada. Feche o CONFIGURE e abra novamente.':'Interface web/PWA. Instale e abra o APK 0.5.0.'}
  if(bridge.onmessage)return {available:false,reason:'Ponte ocupada. Aguarde a operação em andamento.'}
  const id=crypto.randomUUID()
  return new Promise(resolve=>{
   const clean=()=>{clearTimeout(timer);bridge.onmessage=null}
-  const timer=setTimeout(()=>{clean();resolve({available:false,reason:'A ponte não respondeu à verificação de versão; confira se instalou o APK 0.4.7.'})},3000)
+  const timer=setTimeout(()=>{clean();resolve({available:false,reason:'A ponte não respondeu à verificação de versão; confira se instalou o APK 0.5.0.'})},3000)
   bridge.onmessage=e=>{
    try{const r=JSON.parse(e.data);if(r.id!==id)return;clean();
-    if(r.kind==='hello'&&r.version==='0.4.7-lab'&&r.automation===true)resolve({available:true,version:r.version,transport:r.transport==='legacy-local'?'Compatibilidade local':'Android'})
-    else resolve({available:false,version:typeof r.version==='string'?r.version:undefined,reason:'A versão nativa não corresponde à interface 0.4.7.'})
+    if(r.kind==='hello'&&r.version==='0.5.0-lab'&&r.automation===true)resolve({available:true,version:r.version,transport:r.transport==='legacy-local'?'Compatibilidade local':'Android',profileSaved:r.profileSaved===true})
+    else resolve({available:false,version:typeof r.version==='string'?r.version:undefined,reason:'A versão nativa não corresponde à interface 0.5.0.'})
    }catch{clean();resolve({available:false,reason:'Resposta da ponte inválida.'})}
   }
   try{bridge.postMessage(JSON.stringify({id,type:'hello',ip:'192.168.1.1'}))}catch{clean();resolve({available:false,reason:'Falha na comunicação Android.'})}
+ })
+}
+
+export async function clearNativeProfile():Promise<void>{
+ const bridge=window.ConfigureNative
+ if(!bridge||bridge.onmessage)throw new Error('Motor Android indisponível ou ocupado.')
+ const id=crypto.randomUUID()
+ return new Promise((resolve,reject)=>{
+  const clean=()=>{clearTimeout(timer);bridge.onmessage=null}
+  const timer=setTimeout(()=>{clean();reject(new Error('Não foi possível excluir o perfil.'))},5000)
+  bridge.onmessage=e=>{try{const r=JSON.parse(e.data);if(r.id!==id)return;clean();if(r.kind==='profile_cleared')resolve();else reject(new Error('Não foi possível excluir o perfil.'))}catch{clean();reject(new Error('Resposta inválida.'))}}
+  try{bridge.postMessage(JSON.stringify({id,type:'profileClear',ip:'192.168.1.1'}))}catch{clean();reject(new Error('Ponte indisponível.'))}
  })
 }

@@ -246,11 +246,45 @@
       if(!old||!displayInternet(old)||others.length!==1||!displayInternet(others[0]))return result('wan_candidate_unknown');
       return {code:'wan_delete_ready',candidate:others[0].value};
     }
-    if(step==='loginPrepare'||step==='loginSend'){
+    if(step==='loginPrepare'||step==='loginSend'||step==='loginFill'){
       const f=form('login');one(f,'username');one(f,'psd');
       set(f,'username1',data.admin,true);const p=one(f,'psd1');if(p.type!=='password')throw Error('field_psd1');set(f,'psd1',data.adminPassword,true);
       const c=one(f,'verification_code');if(!visible(c))throw Error('field_verification_code');button(f,'login');
-      if(step==='loginPrepare'){c.focus();return result('captcha');}
+      const length=Number(c.maxLength)>=4&&Number(c.maxLength)<=8?Number(c.maxLength):0;
+      const valid=v=>typeof v==='string'&&/^[A-Za-z0-9]{4,8}$/.test(v)&&(!length||v.length===length);
+      if(step==='loginFill'){
+        if(!valid(data.captchaCode))return result('captcha');
+        set(f,'verification_code',data.captchaCode,true);return result('captcha_ready');
+      }
+      if(step==='loginPrepare'){
+        if(data.autoCaptcha===true){
+          // Only the displayed verification challenge. Never read hidden codes or tokens.
+          const rendered=new Set(all(f,'Create_Code'));
+          if(typeof document.querySelectorAll==='function'){
+            for(const e of document.querySelectorAll('[id="Create_Code"],[id="checkCode"],[id="captchaCode"]'))rendered.add(e);
+          }
+          const displayed=e=>e.type!=='hidden'&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+          const codes=[...rendered].filter(e=>e!==c&&displayed(e)&&(e.type==='button'||e.readOnly===true||e.disabled===true||['SPAN','DIV','LABEL'].includes(e.tagName))).map(e=>String(e.value||e.textContent||'').trim()).filter(valid);
+          if(codes.length===1){set(f,'verification_code',codes[0],true);return result('captcha_ready');}
+          if(typeof document.querySelectorAll==='function'){
+            const images=[...document.querySelectorAll('img,canvas')].filter(e=>visible(e)&&/captcha|verification|verify|check.?code|create.?code/i.test([e.id,e.name,e.alt,e.getAttribute('src')].join(' ')));
+            if(images.length===1){
+              try{
+                const e=images[0],canvas=document.createElement('canvas');
+                if(e.tagName==='IMG'&&new URL(e.getAttribute('src'),location.href).origin!==location.origin)return result('captcha');
+                const w=e.naturalWidth||e.width,h=e.naturalHeight||e.height;
+                if(w>=20&&w<=500&&h>=10&&h<=200){
+                  canvas.width=w*2;canvas.height=h*2;
+                  canvas.getContext('2d').drawImage(e,0,0,canvas.width,canvas.height);
+                  const image=canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
+                  if(image.length>0&&image.length<=180000)return {code:'captcha_image',image,length};
+                }
+              }catch(_){}
+            }
+          }
+        }
+        c.focus();return result('captcha');
+      }
       if(!c.value.trim())return result('captcha_empty');return send(f,'login');
     }
     if(step==='password'){
