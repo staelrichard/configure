@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets;
 final class AutomationJob {
     static JSONObject pending;
     static boolean valid(JSONObject p) {
-        if (p == null) return false;
+        if (p == null || (p.optBoolean("resumeAfterWan",false) && !p.optBoolean("resumeAfterLogin",false))) return false;
         String vlan=p.optString("vlan"), ssid=p.optString("ssid"), wifi=p.optString("wifiPassword");
         try {
             if (!vlan.matches("[0-9]{1,4}") || Integer.parseInt(vlan)<1 || Integer.parseInt(vlan)>4094) return false;

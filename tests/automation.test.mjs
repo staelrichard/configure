@@ -44,7 +44,9 @@ test('Password change fills only original visible inputs, never assumes encoding
 test('WLAN wrong index or region stops before submission; no preset guessing',()=>{
  const fields={wlan_idx:{value:'0',type:'hidden'},regDomain:'14',csrftoken:'token'}
  const f=fixture('/boaform/admin/formWlanSetup',fields,'Apply Changes')
- assert.equal(f.run('wifi',{band:'1',ssid:'Rede'}),'band_selection');assert.equal(f.clicks(),0)
+ const r=f.runResult('wifi',{band:'1',ssid:'Rede'});assert.equal(r.code,'band_path');assert.equal(r.path,'/admin/wlbasic.asp?wlan_idx=1');assert.equal(f.clicks(),0)
+ f.context.location.href='http://192.168.1.1/admin/wlbasic.asp?wlan_idx=1'
+ assert.equal(f.run('wifi',{band:'1',ssid:'Rede',bandProbeAttempted:true}),'band_selection_expected_1_actual_0');assert.equal(f.clicks(),0)
  const g=fixture('/boaform/admin/formWlanSetup',{...fields,regDomain:'99'},'Apply Changes')
  assert.equal(g.run('wifi',{band:'0',ssid:'Rede'}),'regulatory_domain');assert.equal(g.clicks(),0)
 })
@@ -129,4 +131,28 @@ test('Real save control name accepted for WLAN security, without relying on the 
  const f=fixture('/boaform/admin/formWlEncrypt',{wlan_idx:'1',wpaSSID:'0',security_method:'0',wpaAuth:'psk',pskFormat:'0',pskValue:{value:'',type:'password'},csrftoken:'test'},'Salvar alterações WLAN')
  f.list.at(-1).name='save'
  assert.equal(f.run('security',{band:'1',wifiPassword:'test-password'}),'submitted');assert.equal(f.clicks(),1)
+})
+
+test('Hidden wireless index is never modified; a successful GET must return the correct radio',()=>{
+ const fields={wlan_idx:{value:'0',type:'hidden'},wlanBand2G5GSelect:{value:'0',type:'hidden'},band:'75',mode:'0',ssid:'Old',chanwid:'2',chan:'52',regDomain:'14',csrftoken:'test'}
+ const f=fixture('/boaform/admin/formWlanSetup',fields,'Apply Changes');f.list.at(-1).name='save'
+ const r=f.runResult('wifi',{band:'1',ssid:'Rede'})
+ assert.equal(r.path,'/admin/wlbasic.asp?wlan_idx=1');assert.equal(f.clicks(),0)
+ assert.equal(f.list.find(e=>e.name==='wlan_idx').value,'0')
+ // New response to GET, with server-confirmed index, allows the original save.
+ const g=fixture('/boaform/admin/formWlanSetup',{...fields,wlan_idx:{value:'1',type:'hidden'}},'Apply Changes');g.list.at(-1).name='save'
+ assert.equal(g.run('wifi',{band:'1',ssid:'Rede',bandProbeAttempted:true}),'submitted')
+ assert.equal(g.list.find(e=>e.name==='ssid').value,'Rede_2.4G');assert.equal(g.clicks(),1)
+ const h=fixture('/boaform/admin/formWlEncrypt',{wlan_idx:{value:'1',type:'hidden'},wpaSSID:'0',csrftoken:'test'},'Apply Changes')
+ assert.equal(h.runResult('security',{band:'0'}).path,'/wlwpa.asp?wlan_idx=0');assert.equal(h.clicks(),0)
+ assert.equal(h.run('security',{band:'0',bandProbeAttempted:true}),'band_selection_expected_0_actual_1');assert.equal(h.clicks(),0)
+})
+test('Resume after WAN never creates or removes WAN; confirms existing settings by readback',()=>{
+ const data={resumeAfterWan:true,pppoeUser:'bench',vlan:'200'}
+ const f=fixture('/boaform/admin/formEthernet',{lkname:'old',pppUsername:'other',vid:'100',ipmode:'2',csrftoken:'token'},'Apply')
+ const e=f.list.find(x=>x.name==='lkname');e.tagName='SELECT';e.options=[{value:'old'},{value:'new-wan'}]
+ assert.equal(f.run('wan',data),'wan_already_matches');assert.equal(f.clicks(),0)
+ const r=f.runResult('wanVerify',data);assert.equal(r.code,'wan_selected');assert.equal(r.candidate,'new-wan');assert.equal(f.commits(),0)
+ f.list.find(x=>x.name==='pppUsername').value='bench';f.list.find(x=>x.name==='vid').value='200'
+ assert.equal(f.run('wanVerify',{...data,wanTried:['new-wan']}),'verified');assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
 })
