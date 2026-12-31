@@ -1,6 +1,13 @@
-# CONFIGURE Android 0.5.3-lab · três modelos
+# CONFIGURE Android 0.5.4-lab · três modelos
 
 A automação da 0.5.0 foi confirmada pelo técnico em teste físico na VSOL V2802DAC. Os dois modelos novos ainda precisam de validação física. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
+
+## Correção 0.5.4 — botão WAN MAXPRINT
+- O relatório físico 0.5.3 confirmou login de fábrica, formulário WAN, campos PPPoE/VLAN e leitura estrutural de WLAN, DHCP, firewall e acesso remoto. Falhou antes do envio WAN com button_wan: o controle applyWan da VSOL não aparece na estrutura da MAXPRINT.
+- Exclusivamente para MAXPRINT, aceita o botão original visível e único do formulário WAN confirmado por nome conhecido ou rótulo inequívoco de aplicar/adicionar. Não aceita botão de exclusão, formulário externo, sobrescrita de destino ou controles ambíguos. Continua exigindo a ação de gravação sv produzida pelo próprio handler, parâmetros esperados e credenciais codificadas pelo firmware. Não cria ação oculta manualmente.
+- O relatório passa a mostrar nomes (ou sem-nome), tipos, categoria de rótulo, visibilidade e associação dos botões WAN, sem valores ou código JavaScript do firmware.
+- O HTML real do botão MAXPRINT ainda não foi capturado. Se permanecer button_wan, enviar print da página WAN e o HTML do botão em Elements, sem credenciais. Se ocorrer wan_blocked_action/encoding/values, obter a estrutura do handler original antes de ajustar. Não repetir gravações nem remover WAN original sem conferência.
+- Os dois VSOL e a sequência final MAXPRINT permanecem inalterados.
 
 ## Correção 0.5.3 — encerramento MAXPRINT
 - Após a troca administrativa, a ONT retorna ao login; o aplicativo abre uma sessão limpa, autentica usando a nova senha, confirma acesso à WAN e somente então salva como padrão.
@@ -39,7 +46,7 @@ Capturas e gravações de tela liberadas em todas as telas, inclusive durante a 
 
 No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.3 também no celular.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.4 também no celular.
 
 ## Retomar em uma ONT já configurada
 
@@ -51,7 +58,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
 2. CONFIGURE → Nova configuração → selecione VSOL 2802, VSOL 323H ou MAXPRINT 1200GM FXS → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.5.3 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+3. A nova tela deve mostrar **Motor Android 0.5.4 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Cadastre a senha nova uma vez e mantenha o perfil protegido selecionado; a senha de fábrica já está preenchida. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). O app tenta preencher os códigos automaticamente; se não reconhecer, digite o código exibido e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, abra as configurações Wi-Fi pelo botão, conecte ao 5 GHz indicado após a LAN e retorne ao app; ele tenta continuar sozinho. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.
@@ -70,7 +77,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 - A WebView da ONT é local, sem ponte JS nativa, HTTPS externos ou acesso a arquivos; foi vinculada à rede Wi-Fi para o teste. Credenciais em memória durante a execução e perfil opcional criptografado no Android, nunca armazenadas no histórico ou relatório. Se o processo for encerrado, a execução se perde e não deve ser refeita sem conferir o estado.
 
 ### Verificação
-Versão web e 38 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. O fluxo 0.5.0 foi confirmado fisicamente pelo técnico na 2802. A 0.5.2 e os novos modelos ainda necessitam de validação física.
+Versão web e 42 testes simulados passaram. A compilação Java/APK e o teste de interface completo no Chromium não puderam ser executados neste ambiente sem SDK/Gradle e binário Chromium. O GitHub Actions fará essas etapas. O fluxo 0.5.0 foi confirmado fisicamente pelo técnico na 2802. A 0.5.2 e os novos modelos ainda necessitam de validação física.
 
 ### Compilação local (opcional)
 Node 22+, JDK 17, Gradle 8.9, SDK Android 35 e Build Tools 35.0.0:

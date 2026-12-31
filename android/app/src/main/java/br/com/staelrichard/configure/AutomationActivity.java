@@ -211,7 +211,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.5.3 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.5.4 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -357,7 +357,7 @@ public final class AutomationActivity extends Activity {
         if(op.equals("loginPrepare"))d.put("autoCaptcha",!manualCaptchaOnly);
         if(op.equals("loginFill"))d.put("captchaCode",captchaCode);
         if(op.equals("password")||op.equals("latePassword")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));if(op.equals("latePassword")){d.put("admin",job.getString("admin"));d.put("latePasswordAuthorized",deferredPassword&&!resumeAfterLogin&&!latePasswordAttempted);}}
-        if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
+        if(op.startsWith("wan")){d.put("maxprintWan",deferredPassword);d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
         if(op.equals("radioCheck"))d.put("band",radioIndex());
         if(op.startsWith("wifi")){d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
         if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}

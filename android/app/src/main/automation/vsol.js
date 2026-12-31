@@ -55,18 +55,58 @@
     return candidates[0];
   }
   function send(f,key){const b=button(f,key);if(premature)throw Error('premature_submit');setTimeout(()=>b.click(),150);return result('submitted');}
+  // MAXPRINT firmware may omit the VSOL button name. Resolve only a unique
+  // visible apply/add control belonging to the exact, already validated WAN form.
+  function wanControlLabel(e){
+    const text=e.tagName==='BUTTON'?(e.innerText||e.textContent||e.value||''):(e.value||e.innerText||e.alt||'');
+    return String(text).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+  }
+  const wanApplyLabel=/^(adicionar|adicionar wan|adicionar conexao|adicionar nova conexao|add|add wan|add connection|aplicar|aplicar mudancas|aplicar alteracoes|aplicar alteracoes wan|aplicar mudancas wan|apply|apply changes|apply wan|salvar|save)$/;
+  const destructiveControl=/delete|remove|remover|excluir|apagar|reset|restore|cancel|reboot|rmwan|delwan/i;
+  function safeWanButton(f,b){
+    if(form('wan')!==f||!visible(b)||!['button','submit'].includes(b.type)||b.form!==f)return false;
+    if(destructiveControl.test(String(b.name||'')+' '+String(b.id||'')+' '+wanControlLabel(b)))return false;
+    if(f.getAttribute('target')&&!['_self',''].includes(f.getAttribute('target')))return false;
+    if(/multipart/i.test(f.getAttribute('enctype')||'')||[...f.elements].some(e=>e.type==='file'))return false;
+    if(b.getAttribute&&['formaction','formmethod','formtarget','formenctype'].some(n=>b.getAttribute(n)!==null))return false;
+    return true;
+  }
+  function maxprintWanButton(f){
+    const named=all(f,'applyWan');
+    if(named.length){
+      if(named.length!==1||!safeWanButton(f,named[0]))throw Error('button_wan');
+      return named[0];
+    }
+    const candidates=[...f.elements].filter(e=>safeWanButton(f,e)&&wanApplyLabel.test(wanControlLabel(e)));
+    if(candidates.length!==1)throw Error('button_wan');
+    return candidates[0];
+  }
+  function wanButton(f,maxprint){
+    return maxprint?maxprintWanButton(f):button(f,'wan');
+  }
+  // Diagnostic records only structure and fixed categories, not arbitrary
+  // labels, input values, onclick code, tokens or credentials.
+  function describeWanButtons(f){
+    const items=[...f.elements].filter(e=>['button','submit','image','reset'].includes(e.type));
+    return items.slice(0,12).map(e=>{
+      const label=wanControlLabel(e);
+      const kind=destructiveControl.test(String(e.name||'')+' '+String(e.id||'')+' '+label)?'excluir-ou-outro':wanApplyLabel.test(label)?'aplicar-adicionar':'outro';
+      const name=/^[A-Za-z_][A-Za-z0-9_-]{0,39}$/.test(e.name||'')?e.name:'sem-nome';
+      return name+'/'+e.type+'/'+kind+'/'+(visible(e)?'visivel':'inativo')+'/'+(e.form===f?'form-wan':'sem-vinculo');
+    }).join(', ')||'nenhum botao interno';
+  }
   // The firmware may initialize action to a different value until applyWan runs.
   // Authorize exactly one submission, only AFTER its own handler sets action=sv.
-  function sendWan(f,expected){
-    const b=button(f,'wan');
-    if(b.name!=='applyWan'||!proto||premature)throw Error('button_wan');
+  function sendWan(f,expected,maxprint=false){
+    const b=wanButton(f,maxprint);
+    if((!maxprint&&b.name!=='applyWan')||!proto||premature)throw Error('button_wan');
     window.__configureWanCommit='pending';
     setTimeout(()=>{
       let committed=false;
-      function authorize(target){
+      function authorize(target,submitter){
         if(committed)return false;
         try{
-          if(target!==f||form('wan')!==f){window.__configureWanCommit='blocked_target';return false;}
+          if(target!==f||form('wan')!==f||(maxprint&&((submitter&&submitter!==b)||maxprintWanButton(f)!==b))){window.__configureWanCommit='blocked_target';return false;}
           if(one(f,'action').value!=='sv'){window.__configureWanCommit='blocked_action';return false;}
           for(const [n,v] of Object.entries(expected)){
             const es=all(f,n);
@@ -80,7 +120,7 @@
       }
       proto.submit=function(){if(authorize(this))return originalSubmit.call(this);};
       document.addEventListener('submit',e=>{
-        if(!authorize(e.target)){e.preventDefault();e.stopImmediatePropagation();}
+        if(!authorize(e.target,e.submitter)){e.preventDefault();e.stopImmediatePropagation();}
       },true);
       try{b.click();}catch(_){if(!committed&&window.__configureWanCommit==='pending')window.__configureWanCommit='click_error';}
     },150);
@@ -247,7 +287,7 @@
         const id=e=>['0','1'].includes(e.value)?e.value:'unknown';
         const support=all(f,'Band2G5GSupport');
         const bands=radio.length===1?' | indice radio: '+id(radio[0])+(sel.length===1?' | seletor radio: '+id(sel[0]):'')+(support.length===1?' | suporte radio: '+(['1','2'].includes(support[0].value)?support[0].value:'unknown'):''):'';
-        parts.push(key+': '+names.join(', ')+(controls.length?' | controles: '+controls.join(', '):'')+bands);
+        parts.push(key+': '+(key==='wan'?'botoes WAN: '+describeWanButtons(f)+' | ':'')+names.join(', ')+(controls.length?' | controles: '+controls.join(', '):'')+bands);
       }
     }
     const out=parts.join(' | ').slice(0,1200);
@@ -365,7 +405,7 @@
       }
       set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
       if(!same(f,'lkname','new')||!same(f,'vid',data.vlan))throw Error('wan_readback');
-      return sendWan(f,expected);
+      return sendWan(f,expected,data.maxprintWan===true);
     }
     if(step==='wanVerify'){
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.

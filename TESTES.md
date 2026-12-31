@@ -1,3 +1,8 @@
+# CONFIGURE 0.5.4-lab — resultados
+- MAXPRINT 0.5.3 (teste físico relatado): login e mapeamento estrutural OK; WAN interrompida em button_wan antes do envio. Demais etapas não executadas.
+- TypeScript, Vite, assets e 42 testes simulados passaram. Novas fixtures: botão sem nome, nome alternativo, ambiguidade, controle de exclusão, ação/destino incorretos e diagnóstico sem valores sensíveis.
+- O HTML real do botão WAN, a ação após clicar e todo o fluxo físico MAXPRINT continuam pendentes de confirmação. Sem alteração especulativa dos outros formulários. Compilação Android e smoke Chromium via GitHub Actions.
+
 # CONFIGURE 0.5.3-lab — resultados
 - TypeScript, Vite, assets Android e 38 testes simulados: OK.
 - Encerramento MAXPRINT somente após resposta ao salvamento e novo login confirmado, sem reconexão pós-salvamento; resultado Concluída no relatório/histórico para fluxo completo. Sem resposta: interrupção.

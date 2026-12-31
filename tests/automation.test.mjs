@@ -274,3 +274,42 @@ test('MAXPRINT login proof requires authenticated WAN form with token',()=>{
  const missing=fixture('/boaform/admin/formEthernet',{csrftoken:{type:'hidden',value:''}},'Apply','192.168.10.1')
  assert.equal(missing.run('loginProof',{}),'token')
 })
+
+function maxWanFixture(label='Aplicar mudanças',name=''){
+ const fields={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:'100',vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:'531',action:{value:'',type:'hidden'},encodePppUserName:{value:'',type:'hidden'},encodePppPassword:{value:'',type:'hidden'},pppUsername:'',pppPassword:{value:'',type:'password'},csrftoken:'test'}
+ const f=fixture('/boaform/admin/formEthernet',fields,label,'192.168.10.1')
+ f.wanHandler();const b=f.list.at(-1);b.name=name;b.form=f.form
+ return f
+}
+const maxWanData={maxprintWan:true,pppoeUser:'bench-user',pppoePassword:'bench-password',vlan:'200'}
+test('MAXPRINT accepts unique unnamed or differently named WAN apply button in exact form',()=>{
+ for(const [label,name] of [['Aplicar mudanças',''],['Adicionar','addConnection'],['Aplicar alterações','save']]){
+  const f=maxWanFixture(label,name)
+  assert.equal(f.run('wan',maxWanData),'submitted');assert.equal(f.commits(),1)
+ }
+ const v=maxWanFixture();assert.equal(v.run('wan',{...maxWanData,maxprintWan:false}),'button_wan');assert.equal(v.clicks(),0)
+})
+test('MAXPRINT rejects competing buttons, deletion-looking button, form overrides, detached controls',()=>{
+ for(const modify of [
+  f=>{f.list.push({...f.list.at(-1),name:'other',value:'Aplicar alterações'})},
+  f=>{f.list.at(-1).name='rmWan'},
+  f=>{f.list.at(-1).getAttribute=n=>n==='formaction'?'/other':null},
+  f=>{f.list.at(-1).form=null},
+  f=>{f.list.at(-1).value='Excluir'}
+ ]){
+  const f=maxWanFixture();modify(f);assert.equal(f.run('wan',maxWanData),'button_wan');assert.equal(f.commits(),0);assert.equal(f.clicks(),0)
+ }
+})
+test('MAXPRINT original apply handler still must generate save action and encoded data',()=>{
+ const f=maxWanFixture();f.wanHandler('delete');const b=f.list.at(-1);b.name='';b.form=f.form
+ assert.equal(f.run('wan',maxWanData),'submitted');assert.equal(f.commits(),0);assert.equal(f.context.window.__configureWanCommit,'blocked_action')
+ const g=maxWanFixture();g.wanHandler('sv',()=>{g.list.find(e=>e.name==='vid').value='999'});g.list.at(-1).name='';g.list.at(-1).form=g.form
+ assert.equal(g.run('wan',maxWanData),'submitted');assert.equal(g.commits(),0);assert.equal(g.context.window.__configureWanCommit,'blocked_values')
+})
+test('WAN diagnostics describe unnamed button safely and never include arbitrary labels or values',()=>{
+ const f=maxWanFixture()
+ f.list.push({name:'other',type:'button',value:'private arbitrary string',form:f.form,getClientRects:()=>[{}]})
+ const r=f.runResult('inspect',{})
+ assert.ok(r.fields.includes('sem-nome/button/aplicar-adicionar/visivel/form-wan'))
+ assert.ok(r.fields.includes('other/button/outro'));assert.ok(!r.fields.includes('private arbitrary string'));assert.equal(f.clicks(),0)
+})
