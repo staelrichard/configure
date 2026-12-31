@@ -55,6 +55,15 @@ public final class AutomationActivity extends Activity {
     private final Runnable timeout=()->{
         if(finished)return;
         if(scanActive){scanNext("Sem resposta");return;}
+        if(operation.equals("wan")&&phase.equals("response")){
+            web.evaluateJavascript("window.__configureWanCommit || 'unknown'",raw->{
+                if(finished)return;
+                String status=raw==null?"unknown":raw.replace("\"","");
+                if(status.matches("blocked_(action|target|values|encoding|form)|click_error|pending"))
+                    stop("wan_"+status,"Envio WAN não autorizado ou não confirmado pelo botão. Nenhuma repetição automática.");
+                else stop("timeout","Tempo esgotado. A gravação pode ter ocorrido; não será repetida.");
+            });return;
+        }
         if(current==10&&phase.equals("response")){pauseReboot();return;}
         if(current==6 && phase.equals("response"))pauseReconnect(true);
         else if(isWifiWrite())pauseWifi();
@@ -139,7 +148,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.4.1 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.4.2 · "+(finished?"Execução encerrada":labels[current]));
         StringBuilder s=new StringBuilder();for(int i=0;i<ids.length;i++){if(!"pending".equals(states[i])||i==current)s.append(labels[i]).append(": ").append(i==12&&messages[i].length()>110?"Estrutura registrada no relatório.":messages[i]).append("\n");}
         log.setText(s.toString());
     }

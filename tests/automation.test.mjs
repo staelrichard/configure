@@ -4,15 +4,20 @@ import {readFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 const script=await readFile('android/app/src/main/automation/vsol.js','utf8')
 function fixture(endpoint,fields,button='Entrar',hostname='192.168.1.1'){
- let clicks=0
+ let clicks=0, commits=0
+ const queue=[]; const window={}; const listeners=new Map();
+ class HTMLFormElement{submit(){commits++}}
  const list=Object.entries(fields).map(([name,value])=>({name,value:typeof value==='object'?value.value:value,type:typeof value==='object'?value.type:'text',tagName:'INPUT',disabled:false,getClientRects:()=>[{}],dispatchEvent(){},focus(){}}))
  const btn={name:'submit',type:'submit',value:button,tagName:'INPUT',getClientRects:()=>[{}],click(){clicks++}}
  list.push(btn)
- const form={elements:list,getAttribute:k=>k==='action'?endpoint:k==='method'?'post':null}
- const context={URL,location:{hostname,protocol:'http:',port:'',origin:'http://'+hostname,href:'http://'+hostname+'/admin/login.asp'},document:{forms:[form]},getComputedStyle:()=>({visibility:'visible'}),Event:class{},setTimeout:f=>f()}
- function runResult(step,data){return runInNewContext('(()=>{const STEP_ARG='+JSON.stringify(step)+';const DATA_ARG='+JSON.stringify(data)+';return ('+script+');})()',context)}
+ const form=Object.assign(new HTMLFormElement(),{elements:list,getAttribute:k=>k==='action'?endpoint:k==='method'?'post':null})
+ const context={URL,location:{hostname,protocol:'http:',port:'',origin:'http://'+hostname,href:'http://'+hostname+'/admin/login.asp'},document:{forms:[form],addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:(n,f)=>{if(listeners.get(n)===f)listeners.delete(n)}},window,HTMLFormElement,getComputedStyle:()=>({visibility:'visible'}),Event:class{},setTimeout:f=>queue.push(f)}
+ function runResult(step,data){const r=runInNewContext('(()=>{const STEP_ARG='+JSON.stringify(step)+';const DATA_ARG='+JSON.stringify(data)+';return ('+script+');})()',context);while(queue.length)queue.shift()();return r}
  function run(step,data){return runResult(step,data).code}
- return {run,runResult,list,form,context,clicks:()=>clicks}
+ function wanHandler(action='sv',change=()=>{}){
+  btn.name='applyWan';btn.type='button';btn.click=()=>{clicks++;change();list.find(e=>e.name==='action').value=action;list.find(e=>e.name==='encodePppUserName').value='encoded-user';list.find(e=>e.name==='encodePppPassword').value='encoded-password';form.submit()}
+ }
+ return {run,runResult,list,form,context,wanHandler,clicks:()=>clicks,commits:()=>commits}
 }
 const loginFields={username1:'',psd1:{value:'',type:'password'},username:{value:'',type:'hidden'},psd:{value:'',type:'hidden'},verification_code:'',csrftoken:{value:'TEST-TOKEN',type:'hidden'}}
 test('Login integrated: only submits after captcha, exact form and token',()=>{
@@ -52,12 +57,16 @@ test('LAN sets pool ending .253, not the router itself',()=>{
 test('WAN creation requires actual credential inputs, does not encode directly and never deletes',()=>{
  const fields={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:'100',vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:'531',action:{value:'sv',type:'hidden'},encodePppUserName:{value:'',type:'hidden'},encodePppPassword:{value:'',type:'hidden'},pppUsername:'',pppPassword:{value:'',type:'password'},csrftoken:'test'}
  const data={pppoeUser:'bench-user',pppoePassword:'bench-password',vlan:'200'}
- const f=fixture('/boaform/admin/formEthernet',fields,'Add')
+ const f=fixture('/boaform/admin/formEthernet',fields,'Add');f.wanHandler()
  assert.equal(f.run('wan',data),'submitted');assert.equal(f.clicks(),1)
  assert.equal(f.list.find(e=>e.name==='lkname').value,'new')
- assert.equal(f.list.find(e=>e.name==='encodePppPassword').value,'')
+ assert.equal(f.list.find(e=>e.name==='encodePppPassword').value,'encoded-password');assert.equal(f.commits(),1)
  const g=fixture('/boaform/admin/formEthernet',{...fields,action:{value:'delete',type:'hidden'}},'Add')
- assert.equal(g.run('wan',data),'hidden_action');assert.equal(g.clicks(),0)
+ g.wanHandler();assert.equal(g.run('wan',data),'submitted');assert.equal(g.commits(),1)
+ const bad=fixture('/boaform/admin/formEthernet',fields,'Add');bad.wanHandler('delete')
+ assert.equal(bad.run('wan',data),'submitted');assert.equal(bad.commits(),0);assert.equal(bad.context.window.__configureWanCommit,'blocked_action')
+ const wrong=fixture('/boaform/admin/formEthernet',fields,'Add');wrong.wanHandler('sv',()=>{wrong.list.find(e=>e.name==='vid').value='999'})
+ assert.equal(wrong.run('wan',data),'submitted');assert.equal(wrong.commits(),0);assert.equal(wrong.context.window.__configureWanCommit,'blocked_values')
 })
 test('Diagnóstico estrutural inclui somente nomes, não valores ou token',()=>{
  const f=fixture('/boaform/admin/formLogin',{username1:'private-user',psd1:'private-password',csrftoken:'private-token'})
@@ -102,10 +111,10 @@ test('Acesso remoto exige linha HTTP, cabeçalhos LAN/WAN e porta inequívocos',
 })
 test('Control names observed on real ONT override ambiguous button labels; never click rmWan for create',()=>{
  const fields={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:'100',vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON',itfGroup:{value:'0',type:'hidden'},action:{value:'',type:'hidden'},encodePppUserName:{value:'',type:'hidden'},encodePppPassword:{value:'',type:'hidden'},pppUsername:'',pppPassword:{value:'',type:'password'},csrftoken:'test'}
- const f=fixture('/boaform/admin/formEthernet',fields,'Aplicar alterações WAN');const apply=f.list.at(-1);apply.name='applyWan'
+ const f=fixture('/boaform/admin/formEthernet',fields,'Aplicar alterações WAN');f.wanHandler()
  let deleted=0;f.list.push({name:'rmWan',type:'button',value:'Aplicar mudanças',getClientRects:()=>[{}],click(){deleted++}})
  assert.equal(f.run('wan',{pppoeUser:'test-user',pppoePassword:'sample-password',vlan:'200'}),'submitted')
- assert.equal(f.clicks(),1);assert.equal(deleted,0);assert.equal(f.list.find(e=>e.name==='action').value,'');assert.equal(f.list.find(e=>e.name==='itfGroup').value,'0')
+ assert.equal(f.clicks(),1);assert.equal(deleted,0);assert.equal(f.list.find(e=>e.name==='action').value,'sv');assert.equal(f.commits(),1);assert.equal(f.list.find(e=>e.name==='itfGroup').value,'0')
  const bad=fixture('/boaform/admin/formEthernet',fields,'Aplicar');bad.list.at(-1).name='applyWan';bad.list.at(-1).disabled=true
  assert.equal(bad.run('wan',{pppoeUser:'test-user',pppoePassword:'sample-password',vlan:'200'}),'button_wan');assert.equal(bad.clicks(),0)
 })

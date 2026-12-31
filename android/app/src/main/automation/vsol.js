@@ -55,6 +55,37 @@
     return candidates[0];
   }
   function send(f,key){const b=button(f,key);if(premature)throw Error('premature_submit');setTimeout(()=>b.click(),150);return result('submitted');}
+  // The firmware may initialize action to a different value until applyWan runs.
+  // Authorize exactly one submission, only AFTER its own handler sets action=sv.
+  function sendWan(f,expected){
+    const b=button(f,'wan');
+    if(b.name!=='applyWan'||!proto||premature)throw Error('button_wan');
+    window.__configureWanCommit='pending';
+    setTimeout(()=>{
+      let committed=false;
+      function authorize(target){
+        if(committed)return false;
+        try{
+          if(target!==f||form('wan')!==f){window.__configureWanCommit='blocked_target';return false;}
+          if(one(f,'action').value!=='sv'){window.__configureWanCommit='blocked_action';return false;}
+          for(const [n,v] of Object.entries(expected)){
+            const es=all(f,n);
+            const valid=es.every(e=>e.type==='radio')?es.some(e=>e.checked&&e.value===v&&!e.disabled):
+              es.length===1&&!es[0].disabled&&(es[0].type==='checkbox'?es[0].checked===(String(v).toLowerCase()==='on'):es[0].value===v);
+            if(!valid){window.__configureWanCommit='blocked_values';return false;}
+          }
+          if(!one(f,'encodePppUserName').value||!one(f,'encodePppPassword').value){window.__configureWanCommit='blocked_encoding';return false;}
+          committed=true;window.__configureWanCommit='authorized';return true;
+        }catch(_){window.__configureWanCommit='blocked_form';return false;}
+      }
+      proto.submit=function(){if(authorize(this))return originalSubmit.call(this);};
+      document.addEventListener('submit',e=>{
+        if(!authorize(e.target)){e.preventDefault();e.stopImmediatePropagation();}
+      },true);
+      try{b.click();}catch(_){if(!committed&&window.__configureWanCommit==='pending')window.__configureWanCommit='click_error';}
+    },150);
+    return result('submitted');
+  }
   const same=(f,n,v)=>one(f,n).value===v;
   const read=(f,n)=>one(f,n).value;
   // Prevent automatic submit invoked by change handlers during preparation.
@@ -205,17 +236,17 @@
     if(step==='wan'){
       const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
       if(typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
-      const action=one(f,'action');if(action.value&&action.value!=='sv')throw Error('hidden_action');
+      one(f,'action');
       // action, itfGroup and encoded credentials are maintained by the original handler.
       if(all(f,'applyWan').length>1)throw Error('button_wan');
       // Creation only. No deletion, no guessing encoded credentials.
-      for(const [n,v] of Object.entries({lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:data.vlan,vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON'})){
+      const expected={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:data.vlan,vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON'};
+      for(const [n,v] of Object.entries(expected)){
         const e=all(f,n);if(e.length===1&&e[0].type==='hidden'&&e[0].value!==v)throw Error('hidden_'+n);set(f,n,v);
       }
       set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
       if(!same(f,'lkname','new')||!same(f,'vid',data.vlan))throw Error('wan_readback');
-      if(action.value&&action.value!=='sv')throw Error('hidden_action');
-      return send(f,'wan');
+      return sendWan(f,expected);
     }
     if(step==='wanVerify'){
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
