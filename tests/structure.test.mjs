@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.1-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.3-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -161,4 +161,28 @@ test('Model-specific native address, independent credential storage, and no scre
  assert.ok(activity.includes('ip=DeviceProfile.startIp(job)')&&activity.includes("ip.substring(0,ip.lastIndexOf('.')+1)"))
  assert.ok(probe.includes('192.168.10.1')&&xml.includes('192.168.10.1'))
  assert.ok(![activity,bridge,manifest].some(x=>x.includes('FLAG_SECURE')))
+})
+
+test('MAXPRINT retains factory credential until late password is submitted, proves fresh login before save',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ assert.ok(java.includes('if(current==0&&!deferredPassword&&"/formAdminPSK.asp".equals(p))'))
+ assert.ok(java.includes('if(deferredPassword)return (resumeAfterLogin||latePasswordAttempted||latePasswordConfirmed)?"newPassword":"adminPassword"'))
+ assert.ok(java.includes('if(deferredPassword&&!resumeAfterLogin&&!latePasswordConfirmed)'))
+ assert.ok(java.includes('current=1;load("latePassword",path("latePassword"),"prepare");return;'))
+ assert.ok(java.includes('if(op.equals("latePassword"))return "/mgm_usr_user.asp"'))
+ assert.ok(java.includes('latePasswordConfirmed=true;states[1]="done"'))
+ assert.ok(java.includes('CookieManager.getInstance().removeAllCookies(ok->{if(!finished)load("loginPrepare"'))
+ assert.ok(java.includes('if(!"authenticated".equals(code))'))
+ assert.ok(java.indexOf('if(remoteRequested&&(!firewallConfirmed||!remoteConfirmed))')<java.indexOf('if(deferredPassword&&!resumeAfterLogin&&!latePasswordConfirmed)'))
+})
+
+test('MAXPRINT finishes only after save response and fresh login, without post-save reconnect',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ const ui=await readFile('src/pages/Automate.tsx','utf8')
+ assert.ok(java.includes('finishMaxprintSave();return;'))
+ assert.ok(java.includes('(!resumeAfterLogin&&!latePasswordConfirmed)'))
+ const method=java.split('private void finishMaxprintSave(){')[1].split('private void pauseReboot(){')[0]
+ assert.ok(method.includes('mark("done"')&&method.includes('complete("Configuração concluída")')&&!method.includes('offerReconnect'))
+ assert.ok(java.includes('else if(deferredPassword)stop("save_unconfirmed"'))
+ assert.ok(ui.includes("?'completed':'experimental'"))
 })

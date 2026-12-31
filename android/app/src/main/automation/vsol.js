@@ -113,6 +113,61 @@
     },150);
     return result('submitted');
   }
+  // MAXPRINT: captured GET /mgm_usr_user.asp. Identify the live, labelled form,
+  // never infer the field names or hard-code an unobserved POST endpoint.
+  function managementPassword(data){
+    if(new URL(location.href).pathname!=='/mgm_usr_user.asp'||data.latePasswordAuthorized!==true)throw Error('form_management_password');
+    const label=e=>{
+      const row=e.closest&&e.closest('tr');
+      const text=row&&row.cells&&row.cells.length>=2?row.cells[0].textContent:'';
+      return String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/:$/,'').trim();
+    };
+    const matches=[];
+    for(const f of document.forms){
+      const action=new URL(f.getAttribute('action')||'',location.href);
+      if(action.origin!==location.origin||action.search||action.hash||!/^\/boaform\/(?:admin\/)?form[A-Za-z0-9_]+$/.test(action.pathname)||(f.getAttribute('method')||'get').toLowerCase()!=='post')continue;
+      if(f.getAttribute('target')&&!['_self',''].includes(f.getAttribute('target')))continue;
+      if(/multipart/i.test(f.getAttribute('enctype')||''))continue;
+      const elements=[...f.elements];
+      if(elements.some(e=>e.type==='file'))continue;
+      const locked=elements.filter(e=>e.type==='text'&&(e.disabled||e.readOnly)&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden'&&/^(nome do usuario|nome de usuario|usuario|user name|username)$/.test(label(e))&&e.value===data.admin);
+      const fields=elements.filter(e=>e.type==='password');
+      if(locked.length!==1||fields.length!==3||!fields.every(e=>visible(e)&&!e.readOnly&&e.name&&all(f,e.name).length===1))continue;
+      const old=fields.filter(e=>/^(senha antiga|senha atual|old password|current password)$/.test(label(e)));
+      const next=fields.filter(e=>/^(nova senha|new password)$/.test(label(e)));
+      const confirm=fields.filter(e=>/^(confirme a senha|confirmar senha|confirmacao da senha|confirm password)$/.test(label(e)));
+      const buttons=elements.filter(e=>visible(e)&&/^(submit|button)$/.test(e.type)&&/^(aplicar mudancas|aplicar alteracoes|apply changes)$/.test(String(e.value||e.innerText||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()));
+      const tokens=all(f,'csrftoken');
+      if(old.length!==1||next.length!==1||confirm.length!==1||buttons.length!==1||tokens.length>1||(tokens.length===1&&!tokens[0].value))continue;
+      const b=buttons[0];
+      if(b.getAttribute&&['formaction','formmethod','formtarget','formenctype'].some(n=>b.getAttribute(n)!==null))continue;
+      matches.push({f,action:action.href,old:old[0],next:next[0],confirm:confirm[0],button:b});
+    }
+    if(matches.length!==1)throw Error('form_management_password');
+    return matches[0];
+  }
+  function sendManagementPassword(data){
+    const c=managementPassword(data),n=data.newPassword;
+    if(typeof n!=='string'||n.length<6||n.length>16||n===data.adminPassword||[/[a-z]/,/[A-Z]/,/[0-9]/,/[^a-zA-Z0-9]/].filter(r=>r.test(n)).length<2)return result('management_password_policy');
+    set(c.f,c.old.name,data.adminPassword,true);set(c.f,c.next.name,n,true);set(c.f,c.confirm.name,n,true);
+    if(premature||!proto)throw Error('premature_submit');
+    window.__configurePasswordCommit='pending';
+    setTimeout(()=>{
+      let committed=false;
+      function authorize(target,submitter){
+        if(committed)return false;
+        try{
+          const now=managementPassword(data);
+          if(target!==c.f||now.f!==c.f||now.action!==c.action||now.button!==c.button||(submitter&&submitter!==c.button)||now.old!==c.old||now.next!==c.next||now.confirm!==c.confirm||c.old.value!==data.adminPassword||c.next.value!==n||c.confirm.value!==n){window.__configurePasswordCommit='blocked_form';return false;}
+          committed=true;window.__configurePasswordCommit='authorized';return true;
+        }catch(_){window.__configurePasswordCommit='blocked_form';return false;}
+      }
+      proto.submit=function(){if(authorize(this,null))return originalSubmit.call(this);};
+      document.addEventListener('submit',e=>{if(!authorize(e.target,e.submitter)){e.preventDefault();e.stopImmediatePropagation();}},true);
+      try{c.button.click();}catch(_){if(!committed)window.__configurePasswordCommit='click_error';}
+    },150);
+    return result('submitted');
+  }
   const same=(f,n,v)=>one(f,n).value===v;
   const read=(f,n)=>one(f,n).value;
   // Prevent automatic submit invoked by change handlers during preparation.
@@ -200,6 +255,8 @@
   }
   try{
     if(step==='inspect')return inspect();
+    if(step==='loginProof'){form('wan');return result('authenticated');}
+    if(step==='latePassword')return sendManagementPassword(data);
     if(step==='remote'||step==='remoteVerify'||step==='remoteAudit'){
       const f=form('remote'),c=remoteControls(f);
       const port=/^[0-9]{1,5}$/.test(c.port.value)&&Number(c.port.value)>=1&&Number(c.port.value)<=65535?String(Number(c.port.value)):'unknown';

@@ -1,3 +1,13 @@
+# CONFIGURE 0.5.3-lab — resultados
+- TypeScript, Vite, assets Android e 38 testes simulados: OK.
+- Encerramento MAXPRINT somente após resposta ao salvamento e novo login confirmado, sem reconexão pós-salvamento; resultado Concluída no relatório/histórico para fluxo completo. Sem resposta: interrupção.
+- Teste físico e compilação APK ainda pendentes. As validações VSOL foram mantidas.
+
+# CONFIGURE 0.5.2-lab — resultados
+- TypeScript, Vite, assets Android e 37 testes simulados de estrutura/fixtures passaram.
+- Novas fixtures MAXPRINT: identificação por rótulos e conta bloqueada na página Gestão; rejeição de destino externo, usuário incorreto, campos ambíguos, credencial fora da política; bloqueio de envio duplicado; prova de sessão WAN; sequência de troca final e bloqueio de salvamento antes da autenticação.
+- Não houve teste físico ou compilação Java/APK local. GitHub Actions e teste do técnico necessários. A captura confirma GET /mgm_usr_user.asp, mas o POST e o retorno ainda não foram observados.
+
 # CONFIGURE 0.5.1-lab — resultados
 - Teste físico informado pelo técnico: fluxo completo 0.5.0 na VSOL V2802DAC funcionou perfeitamente.
 - 0.5.1: TypeScript, Vite, assets Android e 32 testes automatizados de estrutura/fixtures passaram.

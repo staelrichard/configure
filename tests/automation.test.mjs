@@ -228,3 +228,49 @@ test('MAXPRINT factory origin runs the same validated login form, but other host
  assert.equal(unknown.run('loginPrepare',params),'origin')
  assert.equal(unknown.clicks(),0)
 })
+
+function maxPasswordFixture(endpoint='/boaform/admin/formPassword',host='192.168.200.254'){
+ const f=fixture(endpoint,{account:'telecom',old:{type:'password',value:''},next:{type:'password',value:''},confirm:{type:'password',value:''},csrftoken:{type:'hidden',value:'token'}},'Aplicar mudanças',host)
+ f.context.location.href='http://'+host+'/mgm_usr_user.asp'
+ const labels={account:'Nome do usuário:',old:'Senha Antiga:',next:'Nova senha:',confirm:'Confirme a Senha:'}
+ for(const e of f.list)if(labels[e.name])e.closest=()=>({cells:[{textContent:labels[e.name]},{}]})
+ f.list[0].disabled=true
+ f.list.at(-1).click=()=>f.form.submit()
+ return f
+}
+const maxPasswordData={latePasswordAuthorized:true,admin:'telecom',adminPassword:'factory-test',newPassword:'Example9!'}
+test('MAXPRINT management identifies labelled password fields with locked account and original submit',()=>{
+ const f=maxPasswordFixture()
+ assert.equal(f.run('latePassword',maxPasswordData),'submitted')
+ assert.equal(f.commits(),1)
+ assert.equal(f.list[0].value,'telecom')
+ assert.equal(f.list[1].value,'factory-test')
+ assert.equal(f.list[2].value,'Example9!')
+ assert.equal(f.list[3].value,'Example9!')
+})
+test('MAXPRINT refuses wrong page, external action, unlocked or different username, missing label, or unauthorized write',()=>{
+ const variants=[
+  f=>{f.context.location.href='http://192.168.200.254/other.asp'},
+  f=>{f.list[0].disabled=false},
+  f=>{f.list[0].value='other'},
+  f=>{f.list[3].closest=()=>({cells:[{textContent:'Other'},{}]})}
+ ]
+ for(const change of variants){const f=maxPasswordFixture();change(f);assert.equal(f.run('latePassword',maxPasswordData),'form_management_password');assert.equal(f.commits(),0)}
+ const external=maxPasswordFixture('http://example.com/boaform/admin/formPassword');assert.equal(external.run('latePassword',maxPasswordData),'form_management_password')
+ const f=maxPasswordFixture();assert.equal(f.run('latePassword',{...maxPasswordData,latePasswordAuthorized:false}),'form_management_password')
+ const policy=maxPasswordFixture();assert.equal(policy.run('latePassword',{...maxPasswordData,newPassword:'abc'}),'management_password_policy')
+})
+test('MAXPRINT password handler blocks second or changed-target submission',()=>{
+ const f=maxPasswordFixture()
+ f.list.at(-1).click=()=>{f.form.submit();f.form.submit()}
+ assert.equal(f.run('latePassword',maxPasswordData),'submitted');assert.equal(f.commits(),1)
+ const g=maxPasswordFixture();g.list.at(-1).click=()=>{g.list[3].value='changed';g.form.submit()}
+ assert.equal(g.run('latePassword',maxPasswordData),'submitted');assert.equal(g.commits(),0)
+ assert.equal(g.context.window.__configurePasswordCommit,'blocked_form')
+})
+test('MAXPRINT login proof requires authenticated WAN form with token',()=>{
+ const f=fixture('/boaform/admin/formEthernet',{csrftoken:{type:'hidden',value:'token'}},'Apply','192.168.10.1')
+ assert.equal(f.run('loginProof',{}),'authenticated');assert.equal(f.commits(),0)
+ const missing=fixture('/boaform/admin/formEthernet',{csrftoken:{type:'hidden',value:''}},'Apply','192.168.10.1')
+ assert.equal(missing.run('loginProof',{}),'token')
+})

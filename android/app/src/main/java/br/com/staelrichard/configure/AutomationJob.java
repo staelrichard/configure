@@ -14,6 +14,11 @@ final class AutomationJob {
                 String v=p.optString(k); if(v.trim().isEmpty() || v.length()>128 || v.indexOf('\n')>=0 || v.indexOf('\r')>=0) return false;
             }
             String n=p.optString("newPassword");
+            if(DeviceProfile.passwordAtEnd(p.optString("modelKey"))&&!p.optBoolean("resumeAfterLogin",false)){
+                if(n.length()<6||n.length()>16)return false;
+                int classes=(n.matches("(?s).*[a-z].*")?1:0)+(n.matches("(?s).*[A-Z].*")?1:0)+(n.matches("(?s).*[0-9].*")?1:0)+(n.matches("(?s).*[^a-zA-Z0-9].*")?1:0);
+                return classes>=2&&!n.equals(p.optString("adminPassword"));
+            }
             return p.optBoolean("resumeAfterLogin",false) ? n.equals(p.optString("adminPassword")) : n.length()>=8 && !n.equals(p.optString("adminPassword"));
         } catch(Exception e){return false;}
     }

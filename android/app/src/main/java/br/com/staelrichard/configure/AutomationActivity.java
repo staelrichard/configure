@@ -57,6 +57,7 @@ public final class AutomationActivity extends Activity {
     private String originalWan="",newWan="",reconnectOp="";
     private boolean deleteRequested=false,saveRequested=false,remoteRequested=false,firewallConfirmed=false,remoteWriteAttempted=false,remoteConfirmed=false;
     private boolean scanActive=false;
+    private boolean deferredPassword=false,latePasswordAttempted=false,latePasswordConfirmed=false;
     private String script,ip="192.168.1.1",phase="",operation="";
     private int current=0, generation=0, activeNavigation=0, submittedFromNav=-1;
     private boolean processing=false, finished=false, changed=false, bound=false, waitingCaptcha=false, waitingReconnect=false;
@@ -85,6 +86,13 @@ public final class AutomationActivity extends Activity {
         if(finished)return;
         if(scanActive){scanNext("Sem resposta");return;}
         if(operation.equals("loginSend")&&autoLoginInFlight){fallbackLogin();return;}
+        if(operation.equals("latePassword")&&phase.equals("response")){
+            web.evaluateJavascript("window.__configurePasswordCommit || 'unknown'",raw->{
+                if(finished)return;
+                if("\"authorized\"".equals(raw))verifyLatePassword();
+                else stop("late_password_commit","Não foi possível confirmar o envio da troca de senha. Não será repetido nem salvo.");
+            });return;
+        }
         if(operation.equals("wan")&&phase.equals("response")){
             web.evaluateJavascript("window.__configureWanCommit || 'unknown'",raw->{
                 if(finished)return;
@@ -99,6 +107,7 @@ public final class AutomationActivity extends Activity {
                 if(finished)return;
                 String status=raw==null?"unknown":raw.replace("\"","");
                 if(status.matches("blocked_form|click_error|pending"))stop("save_"+status,"Salvamento não confirmado pelo botão original. Nenhum novo envio automático.");
+                else if(deferredPassword)stop("save_unconfirmed","Salvamento solicitado, mas não houve resposta da ONT. Sem nova tentativa automática.");
                 else pauseReboot();
             });return;
         }
@@ -113,6 +122,7 @@ public final class AutomationActivity extends Activity {
         job=AutomationJob.take();
         if(!AutomationJob.valid(job)){finish();return;}
         ip=DeviceProfile.startIp(job);
+        deferredPassword=DeviceProfile.passwordAtEnd(job.optString("modelKey"));
         resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
         resumeAfterWan=resumeAfterLogin&&job.optBoolean("resumeAfterWan",false);
         resumeAfterCore=resumeAfterWan&&job.optBoolean("resumeAfterCore",false);
@@ -152,6 +162,9 @@ public final class AutomationActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onJsAlert(WebView v,String url,String message,JsResult result){
                 result.confirm();
+                if(deferredPassword&&current==10&&operation.equals("save")&&phase.equals("response")&&message!=null&&message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(erro|falhou|falha|error|failed|failure|não foi possível|nao foi possivel).*")){
+                    handler.post(()->{if(!finished)stop("save_rejected","A ONT informou erro no salvamento. Não será repetido.");});return true;
+                }
                 if(autoLoginInFlight&&operation.equals("loginSend")&&message!=null&&message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(código|codigo|captcha|verification code|check code).*"))handler.post(()->{if(!finished&&autoLoginInFlight)fallbackLogin();});
                 return true;
             }
@@ -174,7 +187,7 @@ public final class AutomationActivity extends Activity {
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){
                 if(!r.isForMainFrame()||finished||waitingReconnect)return;
-                if(scanActive){if(scanPaths[scanIndex].equals(r.getUrl().getPath()))scanNext("Falha de acesso");return;}if(current==10&&phase.equals("response"))pauseReboot();else if(current==6&&phase.equals("response"))pauseReconnect(true);else if(isWifiWrite())pauseWifi();else stop("network","A página não respondeu. A operação não será repetida automaticamente.");
+                if(scanActive){if(scanPaths[scanIndex].equals(r.getUrl().getPath()))scanNext("Falha de acesso");return;}if(current==10&&phase.equals("response")){if(deferredPassword)stop("save_unconfirmed","Conexão interrompida antes da resposta de salvamento. Estado não confirmado; não repetir automaticamente.");else pauseReboot();}else if(current==6&&phase.equals("response"))pauseReconnect(true);else if(isWifiWrite())pauseWifi();else stop("network","A página não respondeu. A operação não será repetida automaticamente.");
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
                 if(r.isForMainFrame()&&!finished&&!waitingReconnect){if(scanActive){if(scanPaths[scanIndex].equals(r.getUrl().getPath()))scanNext("HTTP "+response.getStatusCode());}else stop("http_"+response.getStatusCode(),"Resposta HTTP de erro; etapa interrompida.");}
@@ -198,7 +211,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.5.1 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.5.3 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -242,6 +255,8 @@ public final class AutomationActivity extends Activity {
         if(op.startsWith("security"))return "/wlwpa.asp";
         if(op.startsWith("lan"))return "/net_dhcpd.asp";
         if(op.equals("password"))return "/formAdminPSK.asp";
+        if(op.equals("latePassword"))return "/mgm_usr_user.asp";
+        if(op.equals("loginProof"))return "/net_eth_links.asp";
         if(op.startsWith("remote"))return "/rmtacc.asp";
         if(op.startsWith("firewall"))return "/secu_firewall_level.asp";
         if(op.equals("save"))return "/mgm_config_file.asp";
@@ -263,8 +278,11 @@ public final class AutomationActivity extends Activity {
         if(phase.equals("response")){
             if(activeNavigation<=submittedFromNav){handler.postDelayed(timeout,25000);return;}
             if(operation.equals("loginSend")){
-                if(current==0&&"/formAdminPSK.asp".equals(p)){autoLoginInFlight=false;mark("done","Redirecionamento de troca obrigatória confirmado.");current=1;operation="password";phase="prepare";evaluate("password");return;}
-                if((current==2||current==7||current==13||!reconnectOp.isEmpty())&&"/mobile/index_mobile.asp".equals(p)){
+                if(current==0&&!deferredPassword&&"/formAdminPSK.asp".equals(p)){autoLoginInFlight=false;mark("done","Redirecionamento de troca obrigatória confirmado.");current=1;operation="password";phase="prepare";evaluate("password");return;}
+                if(deferredPassword&&(current==0||current==2||current==7||current==13||!reconnectOp.isEmpty())&&maxDashboard(p)){
+                    autoLoginInFlight=false;load("loginProof",path("loginProof"),"verify");return;
+                }
+                if(!deferredPassword&&(current==2||current==7||current==13||!reconnectOp.isEmpty())&&"/mobile/index_mobile.asp".equals(p)){
                     autoLoginInFlight=false;
                     if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
                     if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
@@ -274,6 +292,13 @@ public final class AutomationActivity extends Activity {
                 if(autoLoginInFlight&&("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p))){fallbackLogin();return;}
                 stop("login_response","Resposta de login não reconhecida. Verifique o código/credencial e o estado da ONT.");return;
             }
+            if(operation.equals("latePassword")){
+                // The exact response of this firmware is not yet captured; verify by fresh login, not a second POST.
+                if("/mgm_usr_user.asp".equals(p)||"/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)||maxDashboard(p)||p.startsWith("/boaform/")){
+                    verifyLatePassword();return;
+                }
+                stop("late_password_response","Retorno da troca de senha não reconhecido. Confira a senha atual antes de retomar.");return;
+            }
             if(operation.equals("password")){
                 if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){
                     mark("running","Troca enviada; aguardando confirmação por nova autenticação.");current=2;load("loginPrepare","/admin/login.asp","prepare");return;
@@ -281,22 +306,57 @@ public final class AutomationActivity extends Activity {
                 stop("password_response","Retorno da alteração de senha não reconhecido.");return;
             }
             if(operation.equals("lan")){pauseReconnect(true);return;}
-            if(operation.equals("save")){pauseReboot();return;}
+            if(operation.equals("save")){
+                if(deferredPassword){
+                    if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){stop("save_session","O salvamento redirecionou para login sem confirmação; não será repetido.");return;}
+                    finishMaxprintSave();return;
+                }
+                pauseReboot();return;
+            }
             if("/admin/login.asp".equals(p)||"/mobile/login_mobile.asp".equals(p)){stop("session","Sessão perdida após envio; resultado desconhecido.");return;}
             // Independent GET for readback, not a repeated POST.
             String verify=operation+"Verify";load(verify,path(verify),"verify");return;
         }
-        if(operation.startsWith("login")){
+        if(operation.equals("loginProof")){
+            if(!path("loginProof").equals(p)){stop("login_proof","Sessão MAXPRINT não confirmada pela página WAN.");return;}
+        }else if(operation.startsWith("login")){
             if(!"/admin/login.asp".equals(p)&&!"/mobile/login_mobile.asp".equals(p)){stop("login_page","Página de login inesperada.");return;}
         }else if(!path(operation).equals(p)&&!(operation.startsWith("wifi")&&basicPath(p))){stop("page","O endereço do formulário não corresponde ao mapeamento.");return;}
         evaluate(operation);
     }
+    private String loginCredentialKey(){
+        if(deferredPassword)return (resumeAfterLogin||latePasswordAttempted||latePasswordConfirmed)?"newPassword":"adminPassword";
+        return current==0?"adminPassword":"newPassword";
+    }
+    private boolean maxDashboard(String path){
+        return "/mobile/index_mobile.asp".equals(path)||"/index.asp".equals(path)||"/admin/index.asp".equals(path)||"/index.html".equals(path)||"/admin/index.html".equals(path)||"/top.asp".equals(path)||"/mgm_usr_user.asp".equals(path)||"/".equals(path);
+    }
+    private void maxLoginAuthenticated(){
+        if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
+        if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
+        if(current==7){load("lanVerify",path("lanVerify"),"verify");return;}
+        if(current==2&&latePasswordAttempted&&!resumeAfterLogin){
+            latePasswordConfirmed=true;states[1]="done";messages[1]="Troca administrativa confirmada pela nova autenticação.";
+            mark("done","Novo login MAXPRINT com a nova senha confirmado; sessão autenticada para salvar.");startSave();return;
+        }
+        if(current==0||current==2){
+            mark("done",resumeAfterLogin?"Sessão autenticada com senha atual.":"Sessão MAXPRINT autenticada com senha de fábrica; troca programada para o final.");
+            current=12;scanActive=true;scanIndex=0;scanNext(null);return;
+        }
+        stop("login_sequence","Autenticação fora da sequência esperada.");
+    }
+    private void verifyLatePassword(){
+        if(!deferredPassword||!latePasswordAttempted){stop("late_password_unconfirmed","Não há envio confirmado para validar.");return;}
+        mark("running","Troca solicitada. Novo login obrigatório com a nova senha antes do salvamento.");
+        current=2;generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
+        CookieManager.getInstance().removeAllCookies(ok->{if(!finished)load("loginPrepare","/admin/login.asp","prepare");});
+    }
     private JSONObject data(String op)throws Exception{
         JSONObject d=new JSONObject();
-        if(op.startsWith("login")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(current==0?"adminPassword":"newPassword"));}
+        if(op.equals("loginPrepare")||op.equals("loginSend")||op.equals("loginFill")){d.put("admin",job.getString("admin"));d.put("adminPassword",job.getString(loginCredentialKey()));}
         if(op.equals("loginPrepare"))d.put("autoCaptcha",!manualCaptchaOnly);
         if(op.equals("loginFill"))d.put("captchaCode",captchaCode);
-        if(op.equals("password")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));}
+        if(op.equals("password")||op.equals("latePassword")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));if(op.equals("latePassword")){d.put("admin",job.getString("admin"));d.put("latePasswordAuthorized",deferredPassword&&!resumeAfterLogin&&!latePasswordAttempted);}}
         if(op.startsWith("wan")){d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
         if(op.equals("radioCheck"))d.put("band",radioIndex());
         if(op.startsWith("wifi")){d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
@@ -317,6 +377,10 @@ public final class AutomationActivity extends Activity {
                 try{
                     JSONObject response=new JSONObject(raw);String code=response.optString("code");
                     if(scanActive){String fields=response.optString("fields");if(!fields.matches("[A-Za-z0-9_:, |/áéíóúãõçA-Z .-]{0,1200}"))fields="Estrutura não reconhecida";scanNext(fields.isEmpty()?"Sem estrutura reconhecida":fields);return;}
+                    if(op.equals("loginProof")){
+                        if(!"authenticated".equals(code)){stop("login_proof","Página autenticada da MAXPRINT não confirmada; nenhuma gravação será repetida.");return;}
+                        maxLoginAuthenticated();return;
+                    }
                     if(op.equals("radioCheck")){
                         if(!radioSelecting||!code.equals("radio_confirmed")){
                             if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="band_selection";
@@ -383,6 +447,7 @@ public final class AutomationActivity extends Activity {
                     }
                     if("captcha".equals(code)||"captcha_empty".equals(code)){manualCaptcha();return;}
                     if("submitted".equals(code)){
+                        if(op.equals("latePassword"))latePasswordAttempted=true;
                         phase="response";operation=op;submittedFromNav=navAtEval;
                         if(!op.equals("loginSend"))changed=true;
                         mark("running","Envio solicitado. Aguardando resposta da ONT…");return;
@@ -460,6 +525,10 @@ public final class AutomationActivity extends Activity {
     }
     private void startSave(){
         if(remoteRequested&&(!firewallConfirmed||!remoteConfirmed)){stop("bench_not_confirmed","Firewall e HTTP remoto precisam estar confirmados antes do salvamento.");return;}
+        if(deferredPassword&&!resumeAfterLogin&&!latePasswordConfirmed){
+            if(latePasswordAttempted){stop("late_password_unconfirmed","Nova senha MAXPRINT ainda não confirmada; salvamento bloqueado.");return;}
+            current=1;load("latePassword",path("latePassword"),"prepare");return;
+        }
         current=10;
         if(saveRequested){load("save",path("save"),"prepare");}
         else{states[10]="cancelled";messages[10]="Salvamento como padrão não autorizado.";complete("Configuração lida; padrão não alterado.");}
@@ -534,6 +603,14 @@ public final class AutomationActivity extends Activity {
         reconnectOp=operation.endsWith("Verify")?operation:operation+"Verify";
         generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
         offerReconnect(ip.equals("192.168.200.254"),"Wi-Fi pode ter mudado. Reconecte para confirmar por leitura; a gravação não será repetida.");
+    }
+    private void finishMaxprintSave(){
+        if(!deferredPassword||!saveRequested||current!=10||!operation.equals("save")||!phase.equals("response")||(!resumeAfterLogin&&!latePasswordConfirmed)){
+            stop("save_sequence","Salvamento fora da sequência autorizada.");return;
+        }
+        mark("done","Salvamento como padrão enviado; resposta da ONT recebida. Sem validação pós-salvamento.");
+        if(!"done".equals(states[13])){states[13]="cancelled";messages[13]="Dispensada após salvar, conforme procedimento MAXPRINT.";}
+        complete("Configuração concluída");
     }
     private void pauseReboot(){
         generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
