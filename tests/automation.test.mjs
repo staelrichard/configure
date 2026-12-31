@@ -313,3 +313,28 @@ test('WAN diagnostics describe unnamed button safely and never include arbitrary
  assert.ok(r.fields.includes('sem-nome/button/aplicar-adicionar/visivel/form-wan'))
  assert.ok(r.fields.includes('other/button/outro'));assert.ok(!r.fields.includes('private arbitrary string'));assert.equal(f.clicks(),0)
 })
+
+test('MAXPRINT selects existing INTERNET WAN only; no duplicate creation or submission',()=>{
+ const f=maxWanFixture('Aplicar','')
+ const e=f.list.find(x=>x.name==='lkname');e.tagName='SELECT';e.options=[{value:'new',text:'New'},{value:'existing',text:'2_INTERNET_R_VID_200'}];e.value='existing'
+ f.list.find(x=>x.name==='pppUsername').value=maxWanData.pppoeUser
+ f.list.find(x=>x.name==='vid').value=maxWanData.vlan
+ assert.equal(f.run('wan',maxWanData),'wan_already_matches')
+ assert.equal(f.run('wanVerify',{...maxWanData,resumeAfterWan:true}),'verified')
+ assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
+ e.options[1].text='TR069_INTERNET'
+ assert.equal(f.run('wanVerify',{...maxWanData,resumeAfterWan:true}),'unknown_wan')
+ assert.equal(f.commits(),0)
+})
+test('MAXPRINT recognizes the exact Aplicar label from the physical page',()=>{
+ const f=maxWanFixture('Aplicar','')
+ assert.equal(f.run('wan',maxWanData),'submitted');assert.equal(f.commits(),1)
+})
+test('Filtragem comum recognizes Submeter when named set is absent',()=>{
+ const f=fixture('/boaform/formSAC',{l_web:{value:'ON',type:'checkbox'},w_web:{value:'ON',type:'checkbox'},w_web_port:'80',csrftoken:'test'},'Submeter')
+ for(const e of f.list.filter(e=>e.type==='checkbox')){e.checked=false;e.click=()=>{e.checked=!e.checked}}
+ assert.equal(f.run('remote',{remoteAuthorized:false,firewallConfirmed:true}),'remote_prerequisite')
+ assert.equal(f.clicks(),0)
+ assert.equal(f.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'submitted')
+ assert.equal(f.clicks(),1);assert.equal(f.run('remoteVerify',{}),'verified')
+})

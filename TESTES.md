@@ -1,3 +1,8 @@
+# CONFIGURE 0.5.5-lab — resultados
+- Técnico confirma que a WAN exibida na MAXPRINT foi criada pelo CONFIGURE, não é de fábrica. Retomada com senha de fábrica sem regravação WAN, opção explícita; guarda contra duplicação da conexão selecionada.
+- TypeScript, Vite, assets Android e 46 testes de estrutura/fixtures passaram. Incluem rótulo Aplicar, seleção de WAN existente, proteção contra duplicação, retomada antecipada restrita à MAXPRINT e botão Submeter com autorização prévia.
+- Senha PPPoE mascarada não é validada pela leitura. APK, Chromium e teste físico pendentes; usar GitHub Actions.
+
 # CONFIGURE 0.5.4-lab — resultados
 - MAXPRINT 0.5.3 (teste físico relatado): login e mapeamento estrutural OK; WAN interrompida em button_wan antes do envio. Demais etapas não executadas.
 - TypeScript, Vite, assets e 42 testes simulados passaram. Novas fixtures: botão sem nome, nome alternativo, ambiguidade, controle de exclusão, ação/destino incorretos e diagnóstico sem valores sensíveis.

@@ -4,7 +4,10 @@ import java.nio.charset.StandardCharsets;
 final class AutomationJob {
     static JSONObject pending;
     static boolean valid(JSONObject p) {
-        if (p == null || (p.optBoolean("resumeAfterWan",false) && !p.optBoolean("resumeAfterLogin",false)) || (p.optBoolean("resumeAfterCore",false) && (!p.optBoolean("resumeAfterWan",false)||!p.optBoolean("resumeAfterLogin",false)))) return false;
+        if (p == null) return false;
+        boolean earlyWan=p.optBoolean("maxprintResumeWan",false);
+        if(earlyWan&&(!DeviceProfile.passwordAtEnd(p.optString("modelKey"))||p.optBoolean("resumeAfterLogin",false)||!p.optBoolean("resumeAfterWan",false)||p.optBoolean("resumeAfterCore",false)||p.optBoolean("deleteOriginal",false)))return false;
+        if((p.optBoolean("resumeAfterWan",false)&&!p.optBoolean("resumeAfterLogin",false)&&!earlyWan)||(p.optBoolean("resumeAfterCore",false)&&(!p.optBoolean("resumeAfterWan",false)||!p.optBoolean("resumeAfterLogin",false))))return false;
         String vlan=p.optString("vlan"), ssid=p.optString("ssid"), wifi=p.optString("wifiPassword");
         try {
             DeviceProfile.startIp(p);

@@ -1,7 +1,12 @@
-# CONFIGURE Android 0.5.4-lab · três modelos
+# CONFIGURE Android 0.5.5-lab · três modelos
 
 A automação da 0.5.0 foi confirmada pelo técnico em teste físico na VSOL V2802DAC. Os dois modelos novos ainda precisam de validação física. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
 
+## Correção 0.5.5 — retomada MAXPRINT antes da troca de senha
+- Prints e relato físico confirmam WAN criada pelo CONFIGURE, não de fábrica. Se estiver no IP de fábrica e com senha de fábrica, marque WAN já criada pelo CONFIGURE. O app confere usuário, VLAN e PPPoE, sem criar ou remover WAN. A senha PPPoE mascarada não é verificada; confirme que o cadastro é o mesmo.
+- Se a WAN selecionada já corresponde ao usuário e VLAN, o modo inicial interrompe antes de criar duplicata. O botão Aplicar da WAN já era reconhecido na 0.5.4; Filtragem comum também reconhece o rótulo Submeter (além de set). Mantidas as restrições de bancada e os demais formulários.
+- A troca administrativa MAXPRINT permanece no fim, com novo login antes de salvar; os perfis VSOL não têm a opção de retomada antecipada.
+ 
 ## Correção 0.5.4 — botão WAN MAXPRINT
 - O relatório físico 0.5.3 confirmou login de fábrica, formulário WAN, campos PPPoE/VLAN e leitura estrutural de WLAN, DHCP, firewall e acesso remoto. Falhou antes do envio WAN com button_wan: o controle applyWan da VSOL não aparece na estrutura da MAXPRINT.
 - Exclusivamente para MAXPRINT, aceita o botão original visível e único do formulário WAN confirmado por nome conhecido ou rótulo inequívoco de aplicar/adicionar. Não aceita botão de exclusão, formulário externo, sobrescrita de destino ou controles ambíguos. Continua exigindo a ação de gravação sv produzida pelo próprio handler, parâmetros esperados e credenciais codificadas pelo firmware. Não cria ação oculta manualmente.
@@ -46,7 +51,7 @@ Capturas e gravações de tela liberadas em todas as telas, inclusive durante a 
 
 No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.4 também no celular.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.5 também no celular.
 
 ## Retomar em uma ONT já configurada
 
@@ -58,7 +63,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
 2. CONFIGURE → Nova configuração → selecione VSOL 2802, VSOL 323H ou MAXPRINT 1200GM FXS → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.5.4 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+3. A nova tela deve mostrar **Motor Android 0.5.5 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Cadastre a senha nova uma vez e mantenha o perfil protegido selecionado; a senha de fábrica já está preenchida. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). O app tenta preencher os códigos automaticamente; se não reconhecer, digite o código exibido e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, abra as configurações Wi-Fi pelo botão, conecte ao 5 GHz indicado após a LAN e retorne ao app; ele tenta continuar sozinho. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.

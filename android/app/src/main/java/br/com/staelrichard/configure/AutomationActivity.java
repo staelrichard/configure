@@ -124,7 +124,7 @@ public final class AutomationActivity extends Activity {
         ip=DeviceProfile.startIp(job);
         deferredPassword=DeviceProfile.passwordAtEnd(job.optString("modelKey"));
         resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
-        resumeAfterWan=resumeAfterLogin&&job.optBoolean("resumeAfterWan",false);
+        resumeAfterWan=(resumeAfterLogin||(deferredPassword&&job.optBoolean("maxprintResumeWan",false)))&&job.optBoolean("resumeAfterWan",false);
         resumeAfterCore=resumeAfterWan&&job.optBoolean("resumeAfterCore",false);
         if(resumeAfterCore){ip="192.168.200.254";preSaveReadback=true;}
         if(resumeAfterLogin){current=2;states[0]="cancelled";messages[0]="Retomada: login de fábrica não repetido.";states[1]="cancelled";messages[1]="Retomada: senha administrativa não será alterada.";}
@@ -211,7 +211,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.5.4 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.5.5 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -383,7 +383,8 @@ public final class AutomationActivity extends Activity {
                     }
                     if(op.equals("radioCheck")){
                         if(!radioSelecting||!code.equals("radio_confirmed")){
-                            if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="band_selection";
+                            if(code.equals("wan_already_matches")&&deferredPassword){stop(code,"WAN com usuário e VLAN correspondentes já existe. Retome sem regravar, após confirmar as credenciais do cadastro.");return;}
+                    if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="band_selection";
                             stop(code,"Rádio não confirmado após seleção pelo menu original. Nenhum envio Wi-Fi.");return;
                         }
                         radioSelecting=false;
@@ -453,6 +454,7 @@ public final class AutomationActivity extends Activity {
                         mark("running","Envio solicitado. Aguardando resposta da ONT…");return;
                     }
                     if("verified".equals(code)){handler.removeCallbacks(timeout);verified();return;}
+                    if(code.equals("wan_already_matches")&&deferredPassword){stop(code,"WAN com usuário e VLAN correspondentes já existe. Retome sem regravar, após confirmar as credenciais do cadastro.");return;}
                     if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="invalid_response";
                     stop(code,"Formulário ou leitura não confirmado. Nenhum novo envio automático.");
                 }catch(Exception e){stop("invalid_response","Resposta do formulário inválida.");}

@@ -49,7 +49,7 @@
         return candidates[0];
       }
     }
-    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar atual como padrão|salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
+    const words={login:/^(entrar|login|log in|sign in)$/i,password:/^(aplicar mudanças|aplicar alterac(?:ões|oes)|apply changes|apply|save|salvar)$/i,wan:/^(adicionar|add|aplicar mudanças|apply changes|apply|salvar|save)$/i,wifi:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,security:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,lan:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i,wanDelete:/^(excluir|delete|remove|remover)$/i,save:/^(salvar atual como padrão|salvar como o padrão|save as default|save current as default)$/i,remote:/^(aplicar mudanças|apply changes|apply|salvar|save|submeter)$/i,firewall:/^(aplicar mudanças|apply changes|apply|salvar|save)$/i};
     const candidates=[...f.elements].filter(e=>visible(e)&&(/^(submit|button|image)$/.test(e.type))&&words[kind].test((e.value||e.innerText||e.alt||'').trim()));
     if(candidates.length!==1)throw Error('button_'+kind);
     return candidates[0];
@@ -276,6 +276,10 @@
     return [...e.options].filter(o=>!o.disabled&&o.value!=='new'&&o.value!==''&&/^[A-Za-z0-9_.-]{1,64}$/.test(o.value));
   }
   function displayInternet(o){return /internet/i.test(o.textContent||o.text||'')&&!/tr069|tr-069|voip|iptv|management|acs/i.test(o.textContent||o.text||'');}
+  function selectedWanMatches(f,data,options){
+    const selected=read(f,'lkname');
+    return selected!=='new'&&options.some(o=>o.value===selected&&(!data.maxprintWan||displayInternet(o)))&&read(f,'pppUsername')===data.pppoeUser&&read(f,'vid')===data.vlan&&all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
+  }
   function inspect(){
     const keys=Object.keys(endpoints).concat('save'), parts=[];
     for(const key of keys){
@@ -395,6 +399,7 @@
       if(data.resumeAfterWan===true)return result('wan_already_matches');
       const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
       if(typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
+      if(data.maxprintWan===true&&one(f,'lkname').tagName==='SELECT'&&selectedWanMatches(f,data,wanOptions(f)))throw Error('wan_already_matches');
       one(f,'action');
       // action, itfGroup and encoded credentials are maintained by the original handler.
       if(all(f,'applyWan').length>1)throw Error('button_wan');
@@ -411,8 +416,7 @@
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
       if(typeof document.querySelectorAll==='function'&&wanRow(data))return result('verified');
       const f=form('wan'), options=wanOptions(f), selected=read(f,'lkname');
-      const matches=()=>selected!=='new'&&options.some(o=>o.value===selected)&&read(f,'pppUsername')===data.pppoeUser&&read(f,'vid')===data.vlan&&all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
-      if(matches())return result('verified');
+      if(selectedWanMatches(f,data,options))return result('verified');
       if(data.resumeAfterWan===true){
         // Read-only selection of existing candidates. No creation, removal or submit.
         const tried=Array.isArray(data.wanTried)?data.wanTried:[];

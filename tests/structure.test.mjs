@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.4-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.5-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -185,4 +185,15 @@ test('MAXPRINT finishes only after save response and fresh login, without post-s
  assert.ok(method.includes('mark("done"')&&method.includes('complete("Configuração concluída")')&&!method.includes('offerReconnect'))
  assert.ok(java.includes('else if(deferredPassword)stop("save_unconfirmed"'))
  assert.ok(ui.includes("?'completed':'experimental'"))
+})
+
+test('MAXPRINT early WAN resume is model-specific, does not imply new password or WAN deletion',async()=>{
+ const ui=await readFile('src/pages/Automate.tsx','utf8')
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ const job=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationJob.java','utf8')
+ assert.ok(ui.includes('maxprintResumeWan:latePassword&&!resume&&maxprintResumeWan'))
+ assert.ok(ui.includes('deleteOriginal:deleteOriginal&&!resumeExistingWan'))
+ assert.ok(java.includes('resumeAfterWan=(resumeAfterLogin||(deferredPassword&&job.optBoolean("maxprintResumeWan",false)))'))
+ assert.ok(job.includes('earlyWan&&(!DeviceProfile.passwordAtEnd'))
+ assert.ok(java.includes('if(resumeAfterWan){states[11]="cancelled"'))
 })
