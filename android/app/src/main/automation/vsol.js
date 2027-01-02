@@ -309,7 +309,9 @@
   function matchesVoiceService(f){return read(f,'applicationtype')===voiceServiceValue(f);}
   function displayVoiceInternet(o){
     const label=String(o.textContent||o.text||'');
-    return /(?:^|[^a-z0-9])voip[\s_+/-]+internet(?:$|[^a-z0-9])/i.test(label)&&!/tr069|tr-069|iptv|management|acs/i.test(label);
+    // HG323DAC FW V2.3.00-230609 uses VOICE_INTERNET in connection names,
+    // but VOIP_INTERNET in the actual service selector. Both name variants are valid.
+    return /(?:^|[^a-z0-9])(?:voip|voice)[\s_+/-]+internet(?:$|[^a-z0-9])/i.test(label)&&!/tr069|tr-069|iptv|management|acs/i.test(label);
   }
   function selectedWanMatches(f,data,options){
     const selected=read(f,'lkname');
@@ -456,6 +458,7 @@
     if(step==='wan'){
       if(data.resumeAfterWan===true)return result('wan_already_matches');
       const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
+      if(data.voipInternet&&one(f,'lkname').tagName==='SELECT'&&wanOptions(f).some(displayVoiceInternet))throw Error('wan_voice_exists');
       if(!data.voipInternet&&typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
       if(data.maxprintWan===true&&one(f,'lkname').tagName==='SELECT'&&selectedWanMatches(f,data,wanOptions(f)))throw Error('wan_already_matches');
       one(f,'action');
@@ -476,6 +479,23 @@
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
       if(!data.voipInternet&&typeof document.querySelectorAll==='function'&&wanRow(data))return result('verified');
       const f=form('wan'), options=wanOptions(f), selected=read(f,'lkname');
+      if(data.voipInternet){
+        // Do not select an unrelated management WAN or silently accept duplicate voice WANs.
+        const candidates=options.filter(displayVoiceInternet);
+        if(candidates.length!==1)return result('wan_candidate_unknown');
+        const candidate=candidates[0];
+        if(selected!==candidate.value){
+          const tried=Array.isArray(data.wanTried)?data.wanTried:[];
+          if(tried.includes(candidate.value))return result('unknown_wan');
+          if(!data.resumeAfterWan&&(!data.wanSnapshotKnown||(data.wanBefore||[]).includes(candidate.value)))return result('unknown_wan');
+          set(f,'lkname',candidate.value,true);if(premature)throw Error('wan_readback');
+          return {code:'wan_selected',candidate:candidate.value};
+        }
+        if(!matchesVoiceService(f))return result('unknown_wan_service');
+        const vlan=one(f,'vlan');
+        if(vlan.disabled||(vlan.type==='checkbox'?!vlan.checked:!/^on$/i.test(vlan.value)))return result('wan_readback');
+        return result(selectedWanMatches(f,data,options)?'verified':'unknown_wan');
+      }
       if(selectedWanMatches(f,data,options))return result('verified');
       if(data.resumeAfterWan===true){
         // Read-only selection of existing candidates. No creation, removal or submit.
@@ -533,5 +553,5 @@
       button(f,'lan');for(const [n,v] of Object.entries(settings))set(f,n,v);return send(f,'lan');
     }
     return result('invalid_step');
-  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls','wan_already_matches'].includes(m)?m:'dom_error');}finally{restore();}
+  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls','wan_already_matches','wan_voice_exists','unknown_wan_service'].includes(m)?m:'dom_error');}finally{restore();}
 })(STEP_ARG, DATA_ARG)

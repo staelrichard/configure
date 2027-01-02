@@ -1,3 +1,8 @@
+# CONFIGURE 0.6.2-lab — resultados
+- Evidência física 0.6.1: WAN criada, com serviço VOIP_INTERNET e nome VOICE_INTERNET; erro ocorreu somente na confirmação. TR069 preservada.
+- Vite/TypeScript e 62 testes simulados passaram. Inclui seleção de WAN pela nomenclatura observada, verificação do serviço real, bloqueio de criação duplicada, rejeição de candidatos ambíguos e TR069 combinado.
+- APK/ensaio físico da retomada pendentes. Reutilizar JSON r2, assinatura permanente e Secrets existentes; versionCode 22.
+
 # CONFIGURE 0.6.1-lab — resultados
 - Base 0.6.0 com serviço VOIP_INTERNET exclusivo da 323H, por rótulo real do seletor. Revisão JSON 2 com política de canal preservado. Nenhuma remoção automática de WAN neste modelo.
 - TypeScript/Vite/assets e 60 testes simulados passaram, incluindo seleção sem valor numérico fixo, ausência/ambiguidade, edição e leitura do serviço.

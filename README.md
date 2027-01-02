@@ -1,6 +1,11 @@
-# CONFIGURE Android 0.6.1-lab · três modelos
+# CONFIGURE Android 0.6.2-lab · três modelos
 
 A automação da 0.5.0 foi confirmada pelo técnico em teste físico na VSOL V2802DAC. Os dois modelos novos ainda precisam de validação física. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
+
+## CONFIGURE 0.6.2 — confirmação WAN 323H
+- Teste físico 0.6.1 confirmou login, troca administrativa e gravação da WAN PPPoE/VLAN 100. O FW V2.3.00-230609 nomeou a conexão VOICE_INTERNET, enquanto o seletor Serviço Modo permanece VOIP_INTERNET. Agora reconhece ambos os nomes de conexão e exige o serviço VOIP_INTERNET no formulário, com usuário, VLAN e PPPoE conferidos.
+- Retomada após WAN seleciona exclusivamente a conexão combinada única; não regrava nem remove. Configuração completa bloqueia criação se houver uma WAN combinada já existente. TR069 preservada.
+- Não requer novo JSON: revisão r2 original é compatível. Teste físico da retomada pendente. VersionCode 22, mesma chave e applicationId.
 
 ## CONFIGURE 0.6.1 — VSOL 323H
 - HG323DAC HW V5.2 / FW V2.3.00-230609: novo preset WAN VOIP_INTERNET por rótulo real, inclusive leitura e edição de WAN existente. Preserva TR069 e não remove WAN automaticamente neste modelo. Não provisiona SIP.
@@ -82,7 +87,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
 2. CONFIGURE → Nova configuração → selecione VSOL 2802, VSOL 323H ou MAXPRINT 1200GM FXS → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.6.1 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+3. A nova tela deve mostrar **Motor Android 0.6.2 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Cadastre a senha nova uma vez e mantenha o perfil protegido selecionado; a senha de fábrica já está preenchida. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). O app tenta preencher os códigos automaticamente; se não reconhecer, digite o código exibido e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, abra as configurações Wi-Fi pelo botão, conecte ao 5 GHz indicado após a LAN e retorne ao app; ele tenta continuar sozinho. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.

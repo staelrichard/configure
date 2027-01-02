@@ -456,3 +456,30 @@ test('323H WAN-only preserves VOIP_INTERNET and refuses plain INTERNET or ambigu
  assert.equal(f.run('wanDeletePlan',voiceData),'wan_candidate_unknown')
  assert.equal(f.run('wanDelete',voiceData),'wan_candidate_unknown')
 })
+
+test('323H recognizes real VOICE_INTERNET connection name and verifies VOIP_INTERNET service',()=>{
+ const f=voiceFixture(true), sel=f.list.find(e=>e.name==='lkname')
+ sel.options[1].text='2_VOICE_INTERNET_R_VID_100'
+ sel.value='tr-id'
+ const data={...voiceData,vlan:'100',pppoeUser:'old-user',resumeAfterWan:true}
+ assert.equal(f.runResult('wanVerify',data).candidate,'internet-id')
+ assert.equal(f.run('wanVerify',{...data,wanTried:['internet-id']}),'verified')
+ assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
+ f.list.find(e=>e.name==='applicationtype').value='1'
+ assert.equal(f.run('wanVerify',data),'unknown_wan_service')
+ sel.value='tr-id'
+ assert.equal(f.run('wan',voiceData),'wan_voice_exists')
+ assert.equal(f.clicks(),0);assert.equal(f.commits(),0)
+})
+test('323H accepts VOICE name after new WAN snapshot, rejects ambiguous or TR069 mixed names',()=>{
+ const f=voiceFixture(true), sel=f.list.find(e=>e.name==='lkname')
+ sel.options[1].text='2_VOICE_INTERNET_R_VID_100';sel.value='tr-id'
+ const data={...voiceData,vlan:'100',pppoeUser:'old-user',wanSnapshotKnown:true,wanBefore:['tr-id']}
+ assert.equal(f.run('wanVerify',data),'wan_selected')
+ assert.equal(f.run('wanVerify',data),'verified')
+ sel.options.push({value:'third',text:'3_VOICE_INTERNET_R_VID_100'})
+ assert.equal(f.run('wanVerify',data),'wan_candidate_unknown')
+ sel.options.pop();sel.options[1].text='2_TR069_VOICE_INTERNET_R_VID_100'
+ assert.equal(f.run('wanVerify',data),'wan_candidate_unknown')
+ assert.equal(f.commits(),0)
+})

@@ -213,7 +213,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.6.1 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.6.2 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -458,6 +458,7 @@ public final class AutomationActivity extends Activity {
                         mark("running","Envio solicitado. Aguardando resposta da ONT…");return;
                     }
                     if("verified".equals(code)){handler.removeCallbacks(timeout);verified();return;}
+                    if(code.equals("wan_voice_exists")){stop(code,"WAN de voz e Internet já existe. Retome após WAN com o mesmo cadastro, sem criar outra conexão.");return;}
                     if(code.equals("wan_already_matches")&&deferredPassword){stop(code,"WAN com usuário e VLAN correspondentes já existe. Retome sem regravar, após confirmar as credenciais do cadastro.");return;}
                     if(!code.matches("[a-zA-Z0-9_]{1,64}"))code="invalid_response";
                     stop(code,"Formulário ou leitura não confirmado. Nenhum novo envio automático.");
