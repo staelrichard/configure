@@ -1,48 +1,69 @@
 name: CONFIGURE Android (bancada)
-
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: android-actions/setup-android@v4
-
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - run: npm ci
-
       - run: npm run android:prepare
-
       - run: npx playwright install --with-deps chromium
-
       - run: npm test
-
-      - run: gradle -p android :app:assembleDebug
-
+      - name: Preparar assinatura permanente
+        env:
+          KEYSTORE_B64: ${{ secrets.CONFIGURE_KEYSTORE_B64 }}
+          CONFIGURE_STORE_PASSWORD: ${{ secrets.CONFIGURE_STORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$CONFIGURE_STORE_PASSWORD" ]]; then
+            echo "::error::Configure os secrets CONFIGURE_KEYSTORE_B64 e CONFIGURE_STORE_PASSWORD; não será gerado APK com assinatura temporária."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/configure-signing.p12"
+          echo "CONFIGURE_KEYSTORE=$RUNNER_TEMP/configure-signing.p12" >> "$GITHUB_ENV"
+      - name: Compilar APK com assinatura permanente
+        env:
+          CONFIGURE_STORE_PASSWORD: ${{ secrets.CONFIGURE_STORE_PASSWORD }}
+        run: gradle -p android :app:assembleDebug
+      - name: Verificar assinatura do APK
+        env:
+          CONFIGURE_STORE_PASSWORD: ${{ secrets.CONFIGURE_STORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          expected=$(keytool -exportcert -alias configure -storetype PKCS12 -keystore "$CONFIGURE_KEYSTORE" -storepass:env CONFIGURE_STORE_PASSWORD | sha256sum | awk '{print $1}')
+          info=$("$signer" verify --print-certs "$apk")
+          actual=$(printf '%s\n' "$info" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest: / {print tolower($2)}')
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+            echo "::error::O certificado do APK não corresponde à chave permanente; artefato bloqueado."
+            exit 1
+          fi
+          echo "Certificado SHA-256 do APK confirmado: $actual"
+      - name: Limpar chave temporária
+        if: always()
+        run: rm -f "$RUNNER_TEMP/configure-signing.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: CONFIGURE-Android-bancada
