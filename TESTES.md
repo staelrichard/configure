@@ -1,3 +1,8 @@
+# CONFIGURE 0.5.6-lab — resultados
+- Teste físico 0.5.5: login e WAN PPPoE/VLAN concluídos; WLAN 5 GHz sem envio por field_regDomain. Log mostra regdomain_demo; print anterior confirma rótulo (14) Global.
+- TypeScript, Vite, assets Android e 51 testes de estrutura/fixtures passaram. Novas fixtures: ambas as bandas MAXPRINT com seletor Global, preservação de canal/DFS, rejeição de região ambígua ou desconhecida e de alteração inesperada, separação do perfil VSOL.
+- APK/Chromium e teste físico da 0.5.6 pendentes; valor real do seletor e resposta do firmware ainda não capturados. Sem garantia de sucesso da rodada completa.
+
 # CONFIGURE 0.5.5-lab — resultados
 - Técnico confirma que a WAN exibida na MAXPRINT foi criada pelo CONFIGURE, não é de fábrica. Retomada com senha de fábrica sem regravação WAN, opção explícita; guarda contra duplicação da conexão selecionada.
 - TypeScript, Vite, assets Android e 46 testes de estrutura/fixtures passaram. Incluem rótulo Aplicar, seleção de WAN existente, proteção contra duplicação, retomada antecipada restrita à MAXPRINT e botão Submeter com autorização prévia.

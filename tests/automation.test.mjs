@@ -338,3 +338,52 @@ test('Filtragem comum recognizes Submeter when named set is absent',()=>{
  assert.equal(f.run('remote',{remoteAuthorized:true,firewallConfirmed:true}),'submitted')
  assert.equal(f.clicks(),1);assert.equal(f.run('remoteVerify',{}),'verified')
 })
+
+function maxWifiFixture(idx='0',regionLabel='(14) Global'){
+ const f=fixture('/boaform/admin/formWlanSetup',{
+  wlan_idx:{value:idx,type:'hidden'},Band2G5GSupport:{value:idx==='0'?'2':'1',type:'hidden'},
+  band:idx==='0'?'75':'10',mode:'0',ssid:'Old',chanwid:idx==='0'?'2':'0',chan:'0',
+  regdomain_demo:'firmware-global',dfs_enable:{value:'0',type:'hidden'},csrftoken:'test'
+ },'Aplicar mudanças','192.168.10.1')
+ const region=f.list.find(e=>e.name==='regdomain_demo')
+ region.tagName='SELECT';region.options=[{value:'firmware-global',text:regionLabel},{value:'other',text:'Outro'}]
+ f.list.at(-1).name='save'
+ return f
+}
+test('MAXPRINT accepts observed regulatory selector on both bands without forcing channel or DFS',()=>{
+ for(const idx of ['0','1']){
+  const f=maxWifiFixture(idx)
+  const data={band:idx,ssid:'Rede',maxprintWifi:true}
+  assert.equal(f.run('wifi',data),'submitted')
+  assert.equal(f.run('wifiVerify',data),'verified')
+  assert.equal(f.list.find(e=>e.name==='chan').value,'0')
+  assert.equal(f.list.find(e=>e.name==='dfs_enable').value,'0')
+  assert.equal(f.list.find(e=>e.name==='regdomain_demo').value,'firmware-global')
+  assert.equal(f.clicks(),1)
+ }
+})
+test('MAXPRINT does not guess unknown or ambiguous region, or use fallback for VSOL',()=>{
+ for(const label of ['Other','Global test','(13) Global']){
+  const f=maxWifiFixture('0',label);assert.equal(f.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'regulatory_domain');assert.equal(f.clicks(),0)
+ }
+ const f=maxWifiFixture();assert.equal(f.run('wifi',{band:'0',ssid:'Rede'}),'field_regDomain');assert.equal(f.clicks(),0)
+ const g=maxWifiFixture();g.list.push({...g.list.find(e=>e.name==='regdomain_demo')})
+ assert.equal(g.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'regulatory_domain');assert.equal(g.clicks(),0)
+ const h=maxWifiFixture();h.list.push({name:'regDomain',value:'99',type:'hidden'})
+ assert.equal(h.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'regulatory_domain');assert.equal(h.clicks(),0)
+})
+test('MAXPRINT stops when firmware changes the channel or region during preparation',()=>{
+ for(const name of ['chan','regdomain_demo']){
+  const f=maxWifiFixture()
+  f.list.find(e=>e.name==='ssid').dispatchEvent=()=>{f.list.find(e=>e.name===name).value='other'}
+  assert.equal(f.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'regulatory_domain')
+  assert.equal(f.clicks(),0)
+ }
+})
+test('MAXPRINT supports read-only original regDomain when present, without modifying it',()=>{
+ const f=maxWifiFixture()
+ const r=f.list.find(e=>e.name==='regdomain_demo');r.name='regDomain';r.value='14';r.type='hidden'
+ assert.equal(f.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'submitted')
+ assert.equal(f.run('wifiVerify',{band:'0',ssid:'Rede',maxprintWifi:true}),'verified')
+ assert.equal(r.value,'14')
+})

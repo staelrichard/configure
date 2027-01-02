@@ -232,6 +232,27 @@
     }
     return '';
   }
+  // MAXPRINT presents a visible region selector instead of VSOL's regDomain.
+  // Recognize the technician-observed Global label without guessing its value,
+  // modifying the domain, or forcing a channel/DFS policy from another model.
+  function wifiDomain(f,maxprint){
+    if(!maxprint){
+      if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
+      return 'vsol:14';
+    }
+    const actual=all(f,'regDomain'), demo=all(f,'regdomain_demo');
+    if(actual.length>1||demo.length>1)throw Error('regulatory_domain');
+    if(actual.length&&actual[0].value!=='14')throw Error('regulatory_domain');
+    if(!demo.length){
+      if(actual.length)return 'regDomain:14';
+      throw Error('field_regdomain_demo');
+    }
+    const e=demo[0];
+    if(e.tagName!=='SELECT'||!e.options||!e.getClientRects().length||getComputedStyle(e).visibility==='hidden')throw Error('regulatory_domain');
+    const selected=[...e.options].filter(o=>o.value===e.value);
+    if(selected.length!==1||!/^\s*(?:\(14\)\s*)?global\s*$/i.test(selected[0].textContent||selected[0].text||''))throw Error('regulatory_domain');
+    return 'regdomain_demo:'+e.value;
+  }
   function remoteControls(f){
     // Exact names confirmed by the real 0.4.0 report; don't change other protocols/IP ACLs.
     if(['l_web','w_web','w_web_port'].some(n=>all(f,n).length)){
@@ -286,7 +307,7 @@
       const fs=[...document.forms].filter(f=>{const a=new URL(f.getAttribute('action')||'',location.href);return a.origin===location.origin&&(key==='save'?/^\/boaform\/(?:admin\/)?formMgmCurrToDfConfig$/.test(a.pathname):a.pathname===endpoints[key])});
       for(const f of fs.slice(0,2)){
         const names=[...new Set([...f.elements].map(e=>e.name).filter(n=>typeof n==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(n)))].slice(0,55);
-        const controls=[...f.elements].filter(e=>/^(applyWan|rmWan|save|set|apply|lkname|wlanBand2G5GSelect|wlan_idx|l_web|w_web|w_web_port|pppUsername|pppPassword|action|itfGroup)$/.test(e.name||'')).map(e=>e.name+'/'+String(e.type||e.tagName||'unknown').replace(/[^a-zA-Z0-9_-]/g,'')+(e.disabled?'/disabled':'')+(e.tagName==='SELECT'?'/options'+e.options.length:''));
+        const controls=[...f.elements].filter(e=>/^(applyWan|rmWan|save|set|apply|lkname|wlanBand2G5GSelect|wlan_idx|regDomain|regdomain_demo|band|chanwid|chan|l_web|w_web|w_web_port|pppUsername|pppPassword|action|itfGroup)$/.test(e.name||'')).map(e=>e.name+'/'+String(e.type||e.tagName||'unknown').replace(/[^a-zA-Z0-9_-]/g,'')+(e.disabled?'/disabled':'')+(e.tagName==='SELECT'?'/options'+e.options.length:''));
         const radio=all(f,'wlan_idx'), sel=all(f,'wlanBand2G5GSelect');
         const id=e=>['0','1'].includes(e.value)?e.value:'unknown';
         const support=all(f,'Band2G5GSupport');
@@ -440,11 +461,19 @@
     if(step==='wifi'||step==='wifiVerify'){
       const f=form('wifi'), idx=data.band;const mismatch=checkRadio(f,idx,true);if(mismatch)return result(mismatch);
       const settings={band:idx==='1'?'10':'75',mode:'0',ssid:data.ssid+(idx==='1'?'_2.4G':'_5G'),chanwid:idx==='1'?'1':'2',chan:idx==='1'?'6':'52'};
-      // Do not modify country/regulatory domain, DFS, or unrelated defaults.
-      if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
+      // MAXPRINT keeps the firmware's existing channel and DFS policy.
+      // The VSOL preset remains unchanged.
+      const maxprint=data.maxprintWifi===true;
+      const domain=wifiDomain(f,maxprint);
+      const currentChannel=maxprint?read(f,'chan'):null;
+      if(maxprint){
+        if(!currentChannel)throw Error('field_chan');
+        delete settings.chan;
+      }
       if(step==='wifiVerify')return result(Object.entries(settings).every(([n,v])=>same(f,n,v))?'verified':'unknown_wifi');
       button(f,'wifi');for(const [n,v] of Object.entries(settings))set(f,n,v);
       const prepared=checkRadio(f,idx,true);if(prepared)return result(prepared);
+      if(maxprint&&(wifiDomain(f,true)!==domain||read(f,'chan')!==currentChannel))throw Error('regulatory_domain');
       return send(f,'wifi');
     }
     if(step==='security'||step==='securityVerify'){
