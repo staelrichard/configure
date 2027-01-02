@@ -6,8 +6,24 @@ android {
         applicationId 'br.com.staelrichard.configure'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '0.5.6-lab'
+        versionCode 20
+        versionName '0.6.0-lab'
+    }
+    signingConfigs {
+        if (System.getenv("CONFIGURE_KEYSTORE")) {
+            stable {
+                storeFile file(System.getenv("CONFIGURE_KEYSTORE"))
+                storeType "PKCS12"
+                storePassword System.getenv("CONFIGURE_STORE_PASSWORD")
+                keyAlias 'configure'
+                keyPassword System.getenv("CONFIGURE_STORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (System.getenv("CONFIGURE_KEYSTORE")) signingConfig signingConfigs.stable
+        }
     }
     sourceSets { main { assets.srcDir 'src/main/automation' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

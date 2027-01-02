@@ -387,3 +387,42 @@ test('MAXPRINT supports read-only original regDomain when present, without modif
  assert.equal(f.run('wifiVerify',{band:'0',ssid:'Rede',maxprintWifi:true}),'verified')
  assert.equal(r.value,'14')
 })
+
+function editWanFixture(maxprint=false){
+ const f=maxWanFixture('Aplicar',maxprint?'':'applyWan')
+ const sel=f.list.find(e=>e.name==='lkname')
+ sel.tagName='SELECT';sel.value='internet-id';sel.options=[{value:'new',text:'New'},{value:'internet-id',text:'1_INTERNET_R_VID_100'},{value:'tr-id',text:'TR069'}]
+ f.list.find(e=>e.name==='pppUsername').value='old-user';f.list.find(e=>e.name==='vid').value='100'
+ return f
+}
+test('WAN-only edits a unique existing Internet PPPoE and preserves all other controls',()=>{
+ for(const maxprint of [false,true]){
+  const f=editWanFixture(maxprint)
+  const data={...maxWanData,maxprintWan:maxprint}
+  const old=f.list.find(e=>e.name==='mtu').value
+  const r=f.runResult('wanUpdate',data)
+  assert.equal(r.code,'submitted');assert.equal(r.candidate,'internet-id');assert.equal(f.commits(),1)
+  assert.equal(f.list.find(e=>e.name==='lkname').value,'internet-id')
+  assert.equal(f.list.find(e=>e.name==='mtu').value,old)
+  assert.equal(f.run('wanUpdateVerify',{...data,wanUpdateId:r.candidate}),'verified')
+  assert.equal(f.commits(),1)
+ }
+})
+test('WAN-only refuses multiple Internet options, non-PPPoE and unknown identities without sending',()=>{
+ for(const mod of [
+  f=>f.list.find(e=>e.name==='lkname').options.push({value:'another',text:'2_INTERNET'}),
+  f=>f.list.find(e=>e.name==='ipmode').value='1',
+  f=>f.list.find(e=>e.name==='vlan').value='off'
+ ]){
+  const f=editWanFixture();mod(f)
+  assert.notEqual(f.run('wanUpdate',{...maxWanData,maxprintWan:false}),'submitted')
+  assert.equal(f.commits(),0);assert.equal(f.clicks(),0)
+ }
+ const f=editWanFixture();assert.equal(f.run('wanUpdateVerify',{...maxWanData,wanUpdateId:'wrong-id'}),'wan_candidate_unknown')
+ assert.equal(f.commits(),0)
+})
+test('WAN-only selects existing WAN for read first, without submitting or creating',()=>{
+ const f=editWanFixture();f.list.find(e=>e.name==='lkname').value='new'
+ assert.equal(f.run('wanUpdate',{...maxWanData,maxprintWan:false}),'wan_selected')
+ assert.equal(f.commits(),0);assert.equal(f.clicks(),0)
+})

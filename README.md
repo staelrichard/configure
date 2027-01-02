@@ -1,7 +1,16 @@
-# CONFIGURE Android 0.5.6-lab · três modelos
+# CONFIGURE Android 0.6.0-lab · três modelos
 
 A automação da 0.5.0 foi confirmada pelo técnico em teste físico na VSOL V2802DAC. Os dois modelos novos ainda precisam de validação física. Na 0.4.7, o técnico confirmou a leitura de WAN, LAN, ambos os rádios, HTTP de bancada, firewall e parâmetros após acionar o salvamento como padrão. Não houve comprovação isolada de reinício ou padrão de futuros resets.
 
+## CONFIGURE 0.6.0 — base modular Nova ISP
+- VSOL 2802 (0.5.0) e MAXPRINT (0.5.6) confirmadas em testes físicos. 323H ainda não testada; versão 0.6.0 e modo WAN-only precisam de nova validação física.
+- Paleta roxa/magenta inspirada na referência Nova ISP, com tema claro/escuro e cores nativas.
+- Ajustes > Atualizações de modelos: importa JSON declarativo por modelo e revisão, usando presets de WLAN e botão WAN já incorporados. Mantém os demais perfis e permite restaurar o original. Sem scripts externos, credenciais ou alteração da política de acesso. Consulte profiles/README.md.
+- Seletor direto de modos, incluindo Atualizar somente WAN na etapa de parâmetros. Usa senha atual e IP escolhido, edita uma única WAN INTERNET PPPoE existente, confere identidade/usuário/VLAN, não cria nem exclui WAN, não altera Wi-Fi, LAN, senha administrativa, firewall nem HTTP; salva como padrão. Se múltiplas WAN INTERNET, interrompe sem escrever. O novo caminho de edição precisa testar no equipamento.
+- No fluxo completo, salvar e acesso remoto de gestão são obrigatórios. Somente a remoção da WAN original é opcional. A confirmação de gestão exige isolamento pela rede da Nova ISP, sem exposição à Internet ou à rede de clientes. O motor não consegue provar o isolamento externo: responsabilidade da infraestrutura. HTTP é sem criptografia; migrar para HTTPS sempre que suportado. O modo somente WAN preserva o estado remoto já existente.
+- Assinatura permanente: configurar os dois Repository Secrets descritos em ASSINATURA.md antes de enviar o workflow. A primeira migração pode exigir desinstalar o APK antigo. Os perfis importados não exigem reinstalação, mas novas rotinas nativas ainda exigem APK.
+- Enviar android/, src/, tests/, profiles/, .github/workflows/android.yml, .gitignore, index.html, public/, package.json, package-lock.json, README.md, TESTES.md, ASSINATURA.md. Não enviar a chave ou senha.
+ 
 ## Correção 0.5.6 — domínio regulatório MAXPRINT
 - Teste físico 0.5.5 confirmou login e WAN PPPoE/VLAN; WLAN 5 GHz interrompida antes do envio por ausência de regDomain. O formulário MAXPRINT expõe regdomain_demo. O perfil MAXPRINT agora aceita o seletor visível com rótulo Global ou (14) Global, confirmado no print. Não presume o valor numérico desse seletor e não altera o domínio.
 - No perfil MAXPRINT, preserva o canal existente em ambas as bandas e não força canal 52/DFS ou 6 do perfil VSOL. Mantém SSID, banda, modo e largura previstos; interrompe se o domínio ou canal mudar durante a preparação. A leitura confirma os campos alterados e o domínio; não comprova a política DFS depois de gravar. A região Global já configurada não é uma certificação de conformidade local. Os perfis VSOL permanecem inalterados.
@@ -56,7 +65,7 @@ Capturas e gravações de tela liberadas em todas as telas, inclusive durante a 
 
 No repositório staelrichard/configure, branch main, atualize as pastas android/, src/, tests/ e os arquivos package.json, package-lock.json, README.md, TESTES.md. Envie o conteúdo na raiz, não uma pasta configure-android adicional. O workflow .github/workflows/android.yml já corrigido para setup-android@v4 pode ser mantido. O workflow gera os assets e o APK automaticamente. Não é necessário alterar Pages, excluir repositório nem enviar dist/ para gerar APK.
 
-Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.5.6 também no celular.
+Actions → CONFIGURE Android (bancada) → execução do commit novo → Artifacts → CONFIGURE-Android-bancada → app-debug.apk. Instale o novo APK. Se houver conflito de assinatura debug, desinstale a versão antiga antes (isso apaga os dados locais). Abra o APK, não o atalho PWA. A interface inicial exibe 0.6.0 também no celular.
 
 ## Retomar em uma ONT já configurada
 
@@ -68,7 +77,7 @@ A correção usa os nomes reais do relatório: applyWan, rmWan, save (WLAN e seg
 
 1. ONT resetada, autorizada, isolada de Internet e de clientes. Conecte Android ao Wi-Fi de fábrica. Use credenciais de teste.
 2. CONFIGURE → Nova configuração → selecione VSOL 2802, VSOL 323H ou MAXPRINT 1200GM FXS → informe PPPoE, VLAN, nome base e senha Wi-Fi → Revisar → confirme Wi-Fi → **Configurar ONT — automação**.
-3. A nova tela deve mostrar **Motor Android 0.5.6 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
+3. A nova tela deve mostrar **Motor Android 0.6.0 disponível**. Se indisponível, use Verificar novamente e copie a mensagem. Não tente usar o PWA para configurar a ONT.
 4. Cadastre a senha nova uma vez e mantenha o perfil protegido selecionado; a senha de fábrica já está preenchida. Se quiser testar as funções adicionais, assinale separadamente remoção da WAN original e salvamento como padrão/reinício. A última opção modifica a configuração que pode ser usada em futuros resets, não é simples aplicar. A opção remota HTTP WAN 8080/firewall baixo é exclusivamente para equipamento de bancada sem Internet ou clientes; não habilite em produção. HTTP não é criptografado.
 5. Marque confirmação de equipamento/autorização e pressione Configurar ONT (experimental). O app tenta preencher os códigos automaticamente; se não reconhecer, digite o código exibido e use Enviar código e continuar. Não altere campos da ONT manualmente.
 6. Se perder conexão Wi-Fi/LAN após envio, abra as configurações Wi-Fi pelo botão, conecte ao 5 GHz indicado após a LAN e retorne ao app; ele tenta continuar sozinho. O aplicativo não garante troca de Wi-Fi sem intervenção do sistema.

@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.5.6-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.6.0-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -128,7 +128,7 @@ test('Three model profiles and non-destructive catalog upgrade',async()=>{
  assert.equal(deviceProfiles['vsol-323h'].ip,'192.168.1.1')
  assert.equal(deviceProfiles['maxprint-1200gm-fxs'].ip,'192.168.10.1')
  assert.equal(deviceProfiles['maxprint-1200gm-fxs'].admin,'telecom')
- assert.equal(deviceProfiles['maxprint-1200gm-fxs'].validated,false)
+ assert.equal(deviceProfiles['maxprint-1200gm-fxs'].validated,true)
  const dbSource=(await readFile('src/database/index.ts','utf8')).replace("'../adapters/deviceProfiles'",JSON.stringify(url))
  const dbJs=ts.transpileModule(dbSource,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
  const {builtInEquipment,mergeEquipment}=await import('data:text/javascript;base64,'+Buffer.from(dbJs).toString('base64'))
@@ -201,5 +201,47 @@ test('MAXPRINT early WAN resume is model-specific, does not imply new password o
 test('MAXPRINT regulatory profile is gated by native model and passed to WLAN verification',async()=>{
  const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
  assert.ok(java.includes('deferredPassword=DeviceProfile.passwordAtEnd(job.optString("modelKey"))'))
- assert.ok(java.includes('if(op.startsWith("wifi")){d.put("maxprintWifi",deferredPassword)'))
+ assert.ok(java.includes('getJSONObject("modelUpdate").getString("wifiPolicy")'))
+})
+
+test('Model updates validate exact schema, revisions and independent local storage; rollback restores default',async()=>{
+ const p=await load('src/adapters/modelUpdates.ts')
+ const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}
+ try{
+  const original=p.getModelUpdate('vsol-2802')
+  const update={schema:1,model:'vsol-323h',revision:2,wifiPolicy:'global-selector-preserve',wanPolicy:'named-apply'}
+  assert.deepEqual(p.importModelUpdate(JSON.stringify(update)),update)
+  assert.deepEqual(p.getModelUpdate('vsol-323h'),update)
+  assert.deepEqual(p.getModelUpdate('vsol-2802'),original)
+  assert.throws(()=>p.importModelUpdate(JSON.stringify(update)))
+  for(const bad of [{...update,revision:3,code:'evil'},{...update,revision:3,wifiPolicy:'unknown'},{...update,model:'other'},{...update,revision:'3'}])assert.throws(()=>p.importModelUpdate(JSON.stringify(bad)))
+  p.resetModelUpdate('vsol-323h');assert.equal(p.getModelUpdate('vsol-323h').revision,1)
+ }finally{delete globalThis.localStorage}
+})
+test('WAN-only validation permits blank Wi-Fi, and does not skip WAN input',async()=>{
+ const v=await load('src/utils/validation.ts')
+ const p={pppoeUser:'u',pppoePassword:'p',vlan:'100',ssid:'',wifiPassword:''}
+ assert.deepEqual(v.validateParameters(p,true),[])
+ assert.ok(v.validateParameters(p).length>0)
+ assert.ok(v.validateParameters({...p,vlan:'4095'},true).length>0)
+})
+test('WAN-only native state machine uses current address and saves without WLAN or firewall mutation',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationActivity.java','utf8')
+ const job=await readFile('android/app/src/main/java/br/com/staelrichard/configure/AutomationJob.java','utf8')
+ assert.ok(java.includes('if(wanOnly){current=3;load("wanUpdate"'))
+ assert.ok(java.includes('case 3: if(wanOnly){startSave();break;}'))
+ assert.ok(java.includes('offerReconnect(!wanOnly,'))
+ assert.ok(job.includes('if(!p.optBoolean("saveDefault",false))return false'))
+ assert.ok(job.includes('if(!wanOnly&&!p.optBoolean("remoteLab",false))return false'))
+})
+test('Native model import uses Android scoped document picker, no WebView content access',async()=>{
+ const java=await readFile('android/app/src/main/java/br/com/staelrichard/configure/MainActivity.java','utf8')
+ assert.ok(java.includes('Intent.ACTION_OPEN_DOCUMENT'))
+ assert.ok(java.includes('bytes.size()+n>8192'))
+ assert.ok(java.includes('setAllowContentAccess(false)'))
+ assert.ok(java.includes('new JSONObject(value)'))
+ globalThis.window={}
+ const n=await load('src/services/native.ts')
+ window.ConfigureNative={onmessage:null,postMessage(raw){const r=JSON.parse(raw);assert.equal(r.type,'profileImport');queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'profile_file',profileText:'{}'})}))}}
+ try{assert.equal(await n.nativePickModelUpdate(),'{}')}finally{delete globalThis.window}
 })

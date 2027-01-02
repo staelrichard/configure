@@ -17,6 +17,7 @@ final class DeviceProfile {
         String key=p.optString("modelKey");
         String factory=factoryIp(key);
         if(!factory.equals(p.optString("factoryIp")))throw new IllegalArgumentException("address");
-        return p.optBoolean("resumeAfterCore",false)?"192.168.200.254":factory;
+        if(p.optBoolean("wanOnly",false)&&!java.util.Arrays.asList("configured","factory").contains(p.optString("wanAddress")))throw new IllegalArgumentException("address");
+        return p.optBoolean("resumeAfterCore",false)||(p.optBoolean("wanOnly",false)&&"configured".equals(p.optString("wanAddress")))?"192.168.200.254":factory;
     }
 }

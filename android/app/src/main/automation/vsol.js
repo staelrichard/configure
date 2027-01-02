@@ -416,6 +416,26 @@
       }
       return send(f,'password');
     }
+    if(step==='wanUpdate'||step==='wanUpdateVerify'){
+      const f=form('wan'),options=wanOptions(f),internet=options.filter(displayInternet);
+      const candidate=step==='wanUpdateVerify'?internet.find(o=>o.value===data.wanUpdateId):internet.length===1?internet[0]:null;
+      if(!candidate||internet.length!==1)return result('wan_candidate_unknown');
+      if(read(f,'lkname')!==candidate.value){
+        set(f,'lkname',candidate.value,true);if(premature)throw Error('wan_readback');
+        return {code:'wan_selected',candidate:candidate.value};
+      }
+      const pppoe=all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
+      const vlan=one(f,'vlan');
+      if(!pppoe||vlan.disabled||(vlan.type==='checkbox'?!vlan.checked:!/^on$/i.test(vlan.value)))return result('wan_readback');
+      if(step==='wanUpdateVerify')return result(selectedWanMatches(f,data,options)?'verified':'unknown_wan');
+      // Only edit existing Internet PPPoE. No replacement of bindings or defaults.
+      one(f,'action');one(f,'encodePppUserName');one(f,'encodePppPassword');
+      wanButton(f,data.maxprintWan===true);
+      set(f,'vid',data.vlan,true);set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
+      const expected={lkname:candidate.value,vid:data.vlan,ipmode:'2',vlan:'on'};
+      if(!same(f,'lkname',candidate.value)||!same(f,'vid',data.vlan))throw Error('wan_readback');
+      return {...sendWan(f,expected,data.maxprintWan===true),candidate:candidate.value};
+    }
     if(step==='wan'){
       if(data.resumeAfterWan===true)return result('wan_already_matches');
       const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');

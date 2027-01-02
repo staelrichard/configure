@@ -5,6 +5,12 @@ final class AutomationJob {
     static JSONObject pending;
     static boolean valid(JSONObject p) {
         if (p == null) return false;
+        boolean wanOnly=p.optBoolean("wanOnly",false);
+        if(!p.optBoolean("saveDefault",false))return false;
+        if(wanOnly&&(!p.optBoolean("resumeAfterLogin",false)||p.optBoolean("resumeAfterWan",false)||p.optBoolean("resumeAfterCore",false)||p.optBoolean("deleteOriginal",false)||p.optBoolean("remoteLab",false)||p.optBoolean("maxprintResumeWan",false)))return false;
+        if(!wanOnly&&!p.optBoolean("remoteLab",false))return false;
+        JSONObject profile=p.optJSONObject("modelUpdate");
+        if(profile==null||profile.length()!=5||profile.optInt("schema")!=1||!profile.optString("model").equals(p.optString("modelKey"))||profile.optInt("revision")<1||profile.optInt("revision")>999999||!java.util.Arrays.asList("vsol-original","global-selector-preserve").contains(profile.optString("wifiPolicy"))||!java.util.Arrays.asList("named-apply","unique-apply").contains(profile.optString("wanPolicy")))return false;
         boolean earlyWan=p.optBoolean("maxprintResumeWan",false);
         if(earlyWan&&(!DeviceProfile.passwordAtEnd(p.optString("modelKey"))||p.optBoolean("resumeAfterLogin",false)||!p.optBoolean("resumeAfterWan",false)||p.optBoolean("resumeAfterCore",false)||p.optBoolean("deleteOriginal",false)))return false;
         if((p.optBoolean("resumeAfterWan",false)&&!p.optBoolean("resumeAfterLogin",false)&&!earlyWan)||(p.optBoolean("resumeAfterCore",false)&&(!p.optBoolean("resumeAfterWan",false)||!p.optBoolean("resumeAfterLogin",false))))return false;
@@ -12,7 +18,7 @@ final class AutomationJob {
         try {
             DeviceProfile.startIp(p);
             if (!vlan.matches("[0-9]{1,4}") || Integer.parseInt(vlan)<1 || Integer.parseInt(vlan)>4094) return false;
-            if (ssid.trim().isEmpty() || ssid.getBytes(StandardCharsets.UTF_8).length>27 || wifi.length()<8 || wifi.length()>63) return false;
+            if (!wanOnly&&(ssid.trim().isEmpty() || ssid.getBytes(StandardCharsets.UTF_8).length>27 || wifi.length()<8 || wifi.length()>63)) return false;
             for(String k:new String[]{"admin","adminPassword","newPassword","pppoeUser","pppoePassword"}) {
                 String v=p.optString(k); if(v.trim().isEmpty() || v.length()>128 || v.indexOf('\n')>=0 || v.indexOf('\r')>=0) return false;
             }

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "model": "vsol-323h",
+  "revision": 2,
+  "wifiPolicy": "vsol-original",
+  "wanPolicy": "named-apply"
+}

@@ -2,7 +2,7 @@ import type {Equipment} from '../types'
 export const deviceProfiles = {
  'vsol-2802': {manufacturer:'VSOL',model:'2802',variant:'V2802DAC',ip:'192.168.1.1',admin:'admin',factoryPassword:'stdONU101',validated:true},
  'vsol-323h': {manufacturer:'VSOL',model:'323H',variant:'323H',ip:'192.168.1.1',admin:'admin',factoryPassword:'stdONU101',validated:false},
- 'maxprint-1200gm-fxs': {manufacturer:'MAXPRINT',model:'1200GM FXS',variant:'1200GM FXS',ip:'192.168.10.1',admin:'telecom',factoryPassword:'admintelecom',validated:false}
+ 'maxprint-1200gm-fxs': {manufacturer:'MAXPRINT',model:'1200GM FXS',variant:'1200GM FXS',ip:'192.168.10.1',admin:'telecom',factoryPassword:'admintelecom',validated:true}
 } as const
 export type DeviceProfileKey=keyof typeof deviceProfiles
 export type FactoryAddress=typeof deviceProfiles[DeviceProfileKey]['ip']

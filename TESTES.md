@@ -1,3 +1,9 @@
+# CONFIGURE 0.6.0-lab — resultados
+- VSOL 2802 (0.5.0) e MAXPRINT (0.5.6) validadas pelo técnico; 323H pendente.
+- TypeScript, Vite, assets Android e 58 testes de estrutura/fixtures passaram: modos WAN-only, edição existente e leitura, seleção ambígua, revisão de perfil, rollback, ponte nativa para seleção de arquivo, regras de escopo.
+- Smoke Chromium tentado mas o executável do ambiente está incompleto; GitHub Actions deverá executá-lo. SDK/Gradle e ONTs físicos não estão disponíveis localmente. A versão 0.6.0, especialmente edição de WAN, importação nativa, assinatura e finalização automática, exige compilação e teste de bancada.
+- Nenhuma chave privada é incluída. Configurar os Secrets antes do primeiro build. O arquivo de exemplo não corrige a 323H; testa apenas importação.
+
 # CONFIGURE 0.5.6-lab — resultados
 - Teste físico 0.5.5: login e WAN PPPoE/VLAN concluídos; WLAN 5 GHz sem envio por field_regDomain. Log mostra regdomain_demo; print anterior confirma rótulo (14) Global.
 - TypeScript, Vite, assets Android e 51 testes de estrutura/fixtures passaram. Novas fixtures: ambas as bandas MAXPRINT com seletor Global, preservação de canal/DFS, rejeição de região ambígua ou desconhecida e de alteração inesperada, separação do perfil VSOL.

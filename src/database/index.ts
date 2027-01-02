@@ -2,8 +2,8 @@ import type {Defaults, Equipment, RecordEntry} from '../types'
 import {deviceProfiles} from '../adapters/deviceProfiles'
 export const builtInEquipment:Equipment[]=Object.entries(deviceProfiles).map(([id,p])=>({
  id,manufacturer:p.manufacturer,model:p.model,variant:p.variant,ip:p.ip,adminUser:p.admin,adapterKey:id,
- auth:'Login web com código de verificação',saveMethod:'Salvar como padrão (opcional)',verifyMethod:'Leitura dos parâmetros após reconexão',
- notes:p.validated?'Modelo V2802DAC: fluxo 0.5.0 confirmado pelo técnico. HW V4.2G / FW V3.2.00-250212.':'Interface compatível informada pelo técnico; teste físico pendente.'
+ auth:'Login web com código de verificação',saveMethod:'Salvar como padrão',verifyMethod:'Leitura dos parâmetros após reconexão',
+ notes:p.model==='2802'?'Fluxo 0.5.0 confirmado pelo técnico. HW V4.2G / FW V3.2.00-250212.':p.model==='1200GM FXS'?'Fluxo completo 0.5.6 confirmado pelo técnico.':'Interface compatível informada pelo técnico; teste físico pendente.'
 }))
 export const initialEquipment=builtInEquipment[0]
 export function mergeEquipment(saved:Equipment[]):Equipment[]{

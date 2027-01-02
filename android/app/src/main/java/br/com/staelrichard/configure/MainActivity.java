@@ -29,7 +29,8 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean busy = new AtomicBoolean(false);
     private WebView web;
     private interface Reply { void postMessage(String message); }
-    private Reply automationReply;
+    private Reply automationReply, profileFileReply;
+    private String profileFileId;
     private boolean legacyBridge;
     private String automationId;
 
@@ -111,10 +112,17 @@ public final class MainActivity extends Activity {
             String type = request.optString("type");
             if (!id.matches("[a-fA-F0-9-]{36}") || !LocalProbe.allowed(ip)) return;
             if ("hello".equals(type)) {
-                JSONObject info=LocalProbe.result("hello");info.put("version","0.5.6-lab");info.put("automation",true);info.put("profileSaved",CredentialProfile.exists(this,DeviceProfile.ORIGINAL));org.json.JSONArray profiles=new org.json.JSONArray();for(String model:DeviceProfile.KEYS)if(CredentialProfile.exists(this,model))profiles.put(model);info.put("savedProfiles",profiles);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
+                JSONObject info=LocalProbe.result("hello");info.put("version","0.6.0-lab");info.put("automation",true);info.put("profileSaved",CredentialProfile.exists(this,DeviceProfile.ORIGINAL));org.json.JSONArray profiles=new org.json.JSONArray();for(String model:DeviceProfile.KEYS)if(CredentialProfile.exists(this,model))profiles.put(model);info.put("savedProfiles",profiles);info.put("transport",legacyBridge?"legacy-local":"web-message");send(reply,id,info);
             } else if ("profileClear".equals(type)) {
                 try{CredentialProfile.clear(this,request.optString("modelKey"));send(reply,id,LocalProbe.result("profile_cleared"));}
                 catch(Exception e){send(reply,id,LocalProbe.result("error"));}
+            } else if ("profileImport".equals(type)) {
+                if(profileFileReply!=null||automationReply!=null||busy.get()){send(reply,id,LocalProbe.result("error"));return;}
+                profileFileReply=reply;profileFileId=id;
+                Intent chooser=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                chooser.addCategory(Intent.CATEGORY_OPENABLE);chooser.setType("*/*");
+                chooser.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/json","text/plain","application/octet-stream"});
+                try{startActivityForResult(chooser,432);}catch(Exception e){profileFileReply=null;profileFileId=null;send(reply,id,LocalProbe.result("error"));}
             } else if ("automate".equals(type)) {
                 JSONObject params=request.optJSONObject("parameters");
                 String expectedIp="";try{if(params!=null)expectedIp=DeviceProfile.startIp(params);}catch(Exception ignored){}
@@ -152,6 +160,23 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==432){
+            Reply fileReply=profileFileReply;String id=profileFileId;profileFileReply=null;profileFileId=null;
+            if(fileReply==null)return;
+            JSONObject out=LocalProbe.result("profile_file");
+            try{
+                if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme())){
+                    try(java.io.InputStream in=getContentResolver().openInputStream(data.getData());java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream()){
+                        if(in==null)throw new java.io.IOException("file");
+                        byte[] buf=new byte[1024];int n;while((n=in.read(buf))!=-1){if(bytes.size()+n>8192)throw new java.io.IOException("size");bytes.write(buf,0,n);}
+                        String value=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+                        // Only return a JSON object; UI and job validate schema and permitted presets.
+                        new JSONObject(value);out.put("profileText",value);
+                    }
+                }
+            }catch(Exception e){out=LocalProbe.result("error");}
+            send(fileReply,id,out);return;
+        }
         if(requestCode!=431||automationReply==null)return;
         JSONObject out=LocalProbe.result("automation");
         try{if(resultCode==RESULT_OK&&data!=null)out.put("steps",new org.json.JSONArray(data.getStringExtra("steps")));else out.put("steps",new org.json.JSONArray());}catch(Exception ignored){}

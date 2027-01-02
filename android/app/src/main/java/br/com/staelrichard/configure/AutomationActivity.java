@@ -45,7 +45,7 @@ import java.util.Collections;
 public final class AutomationActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final String[] ids={"login","password","relogin","wan","wifi2","security2","lan","reconnect","wifi5","security5","save","wanDelete","diagnostics","final","remote","firewall"};
-    private final String[] labels={"Login de fábrica","Troca de senha administrativa","Login com nova senha","WAN PPPoE / VLAN","Wi-Fi 2.4 GHz","Segurança 2.4 GHz","LAN / DHCP","Reconexão ao novo IP","Wi-Fi 5 GHz","Segurança 5 GHz","Salvar padrão / reiniciar","Remoção da WAN original","Mapeamento estrutural","Validação após reconexão","HTTP remoto de bancada","Firewall de bancada"};
+    private final String[] labels={"Login de fábrica","Troca de senha administrativa","Login com nova senha","WAN PPPoE / VLAN","Wi-Fi 2.4 GHz","Segurança 2.4 GHz","LAN / DHCP","Reconexão ao novo IP","Wi-Fi 5 GHz","Segurança 5 GHz","Salvar padrão / reiniciar","Remoção da WAN original","Mapeamento estrutural","Validação após reconexão","HTTP remoto de gestão","Firewall de gestão"};
     private final String[] states=new String[ids.length], messages=new String[ids.length];
     private JSONObject job;
     private final String[] scanPaths={"/net_eth_links.asp","/admin/wlbasic.asp","/wlwpa.asp","/net_dhcpd.asp","/secu_firewall_level.asp","/rmtacc.asp"};
@@ -57,7 +57,7 @@ public final class AutomationActivity extends Activity {
     private String originalWan="",newWan="",reconnectOp="";
     private boolean deleteRequested=false,saveRequested=false,remoteRequested=false,firewallConfirmed=false,remoteWriteAttempted=false,remoteConfirmed=false;
     private boolean scanActive=false;
-    private boolean deferredPassword=false,latePasswordAttempted=false,latePasswordConfirmed=false;
+    private boolean wanOnly=false, deferredPassword=false,latePasswordAttempted=false,latePasswordConfirmed=false;
     private String script,ip="192.168.1.1",phase="",operation="";
     private int current=0, generation=0, activeNavigation=0, submittedFromNav=-1;
     private boolean processing=false, finished=false, changed=false, bound=false, waitingCaptcha=false, waitingReconnect=false;
@@ -93,7 +93,7 @@ public final class AutomationActivity extends Activity {
                 else stop("late_password_commit","Não foi possível confirmar o envio da troca de senha. Não será repetido nem salvo.");
             });return;
         }
-        if(operation.equals("wan")&&phase.equals("response")){
+        if((operation.equals("wan")||operation.equals("wanUpdate"))&&phase.equals("response")){
             web.evaluateJavascript("window.__configureWanCommit || 'unknown'",raw->{
                 if(finished)return;
                 String status=raw==null?"unknown":raw.replace("\"","");
@@ -123,6 +123,8 @@ public final class AutomationActivity extends Activity {
         if(!AutomationJob.valid(job)){finish();return;}
         ip=DeviceProfile.startIp(job);
         deferredPassword=DeviceProfile.passwordAtEnd(job.optString("modelKey"));
+        wanOnly=job.optBoolean("wanOnly",false);
+        if(wanOnly){for(int i:new int[]{4,5,6,7,8,9,11,14,15}){states[i]="cancelled";messages[i]="Fora do escopo: configuração preservada.";}}
         resumeAfterLogin=job.optBoolean("resumeAfterLogin",false);
         resumeAfterWan=(resumeAfterLogin||(deferredPassword&&job.optBoolean("maxprintResumeWan",false)))&&job.optBoolean("resumeAfterWan",false);
         resumeAfterCore=resumeAfterWan&&job.optBoolean("resumeAfterCore",false);
@@ -136,7 +138,7 @@ public final class AutomationActivity extends Activity {
         cm=getSystemService(ConnectivityManager.class);
         previousNetwork=cm.getBoundNetworkForProcess();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(12,12,12,12);
-        root.setBackgroundColor(Color.rgb(16,27,44));
+        root.setBackgroundColor(Color.rgb(38,6,50));
         title=new TextView(this);title.setTextColor(Color.WHITE);title.setTextSize(19);root.addView(title);
         logScroll=new ScrollView(this);logScroll.setFillViewport(false);
         log=new TextView(this);log.setTextColor(Color.LTGRAY);log.setTextSize(13);
@@ -211,7 +213,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.5.6 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.6.0 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -226,6 +228,7 @@ public final class AutomationActivity extends Activity {
         if(outcome!=null){diagnostics.append(scanPaths[scanIndex]).append(": ").append(outcome).append(" | ");scanIndex++;}
         if(scanIndex<scanPaths.length){load("inspect",scanPaths[scanIndex],"scan");return;}
         scanActive=false;states[12]="done";messages[12]=diagnostics.length()>0?diagnostics.substring(0,Math.min(2500,diagnostics.length())):"Sem formulários encontrados.";
+        if(wanOnly){current=3;load("wanUpdate",path("wanUpdate"),"prepare");return;}
         if(resumeAfterCore){states[11]="cancelled";messages[11]="Retomada: nenhuma WAN será removida.";current=13;finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
         current=3;if(resumeAfterWan){states[11]="cancelled";messages[11]="Retomada: nenhuma WAN será removida.";load("wanVerify",path("wanVerify"),"verify");}else load("wanSnapshot",path("wan"),"prepare");
     }
@@ -235,7 +238,7 @@ public final class AutomationActivity extends Activity {
             if(!remoteRequested||!firewallConfirmed||remoteWriteAttempted){stop("remote_prerequisite","Gravação HTTP bloqueada: firewall não confirmado, autorização ausente ou nova tentativa não permitida.");return;}
             remoteWriteAttempted=true;
         }
-        if(op.equals("firewall")&&!remoteRequested){stop("firewall_not_authorized","Firewall de bancada não autorizado.");return;}
+        if(op.equals("firewall")&&!remoteRequested){stop("firewall_not_authorized","Firewall de gestão não autorizado.");return;}
         generation++;processing=false;waitingCaptcha=false;waitingReconnect=false;hideReconnect();action.setVisibility(android.view.View.GONE);
         operation=op;phase=nextPhase;radioSelecting=false;
         if(op.equals("loginPrepare")){manualCaptchaOnly=false;autoLoginInFlight=false;captchaCode="";}wanSelection=0;wanTried=new JSONArray();mark("running","Carregando formulário da ONT…");handler.removeCallbacks(timeout);handler.postDelayed(timeout,25000);
@@ -285,7 +288,7 @@ public final class AutomationActivity extends Activity {
                 if(!deferredPassword&&(current==2||current==7||current==13||!reconnectOp.isEmpty())&&"/mobile/index_mobile.asp".equals(p)){
                     autoLoginInFlight=false;
                     if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
-                    if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
+                    if(current==13){finalIndex=0;String check=wanOnly?"wanUpdateVerify":finalOps[0];load(check,path(check),"verify");return;}
                     if(current==7){operation="lanVerify";load(operation,path(operation),"verify");return;}
                     if(!resumeAfterLogin){states[1]="done";messages[1]="Nova senha autenticada.";}mark("done",resumeAfterLogin?"Sessão autenticada com senha atual, sem nova troca.":"Sessão autenticada após a troca.");current=12;scanActive=true;scanIndex=0;scanNext(null);return;
                 }
@@ -333,7 +336,7 @@ public final class AutomationActivity extends Activity {
     }
     private void maxLoginAuthenticated(){
         if(!reconnectOp.isEmpty()){String next=reconnectOp;reconnectOp="";load(next,path(next),"verify");return;}
-        if(current==13){finalIndex=0;load(finalOps[0],path(finalOps[0]),"verify");return;}
+        if(current==13){finalIndex=0;String check=wanOnly?"wanUpdateVerify":finalOps[0];load(check,path(check),"verify");return;}
         if(current==7){load("lanVerify",path("lanVerify"),"verify");return;}
         if(current==2&&latePasswordAttempted&&!resumeAfterLogin){
             latePasswordConfirmed=true;states[1]="done";messages[1]="Troca administrativa confirmada pela nova autenticação.";
@@ -357,9 +360,9 @@ public final class AutomationActivity extends Activity {
         if(op.equals("loginPrepare"))d.put("autoCaptcha",!manualCaptchaOnly);
         if(op.equals("loginFill"))d.put("captchaCode",captchaCode);
         if(op.equals("password")||op.equals("latePassword")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));if(op.equals("latePassword")){d.put("admin",job.getString("admin"));d.put("latePasswordAuthorized",deferredPassword&&!resumeAfterLogin&&!latePasswordAttempted);}}
-        if(op.startsWith("wan")){d.put("maxprintWan",deferredPassword);d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan"))d.put("pppoePassword",job.getString("pppoePassword"));}
+        if(op.startsWith("wan")){d.put("maxprintWan","unique-apply".equals(job.getJSONObject("modelUpdate").getString("wanPolicy")));d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan")||op.equals("wanUpdate"))d.put("pppoePassword",job.getString("pppoePassword"));if(op.startsWith("wanUpdate"))d.put("wanUpdateId",newWan);}
         if(op.equals("radioCheck"))d.put("band",radioIndex());
-        if(op.startsWith("wifi")){d.put("maxprintWifi",deferredPassword);d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
+        if(op.startsWith("wifi")){d.put("maxprintWifi","global-selector-preserve".equals(job.getJSONObject("modelUpdate").getString("wifiPolicy")));d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
         if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}
         if(op.startsWith("wanDelete")){d.put("originalWan",originalWan);d.put("newWan",newWan);}
         if(op.equals("firewall")||op.equals("remote")){d.put("remoteAuthorized",remoteRequested);d.put("firewallConfirmed",firewallConfirmed);}
@@ -448,6 +451,7 @@ public final class AutomationActivity extends Activity {
                     }
                     if("captcha".equals(code)||"captcha_empty".equals(code)){manualCaptcha();return;}
                     if("submitted".equals(code)){
+                        if(op.equals("wanUpdate")){String candidate=response.optString("candidate");if(!candidate.matches("[A-Za-z0-9_.-]{1,64}")){stop("wan_identity","Identidade da WAN não confirmada.");return;}newWan=candidate;}
                         if(op.equals("latePassword"))latePasswordAttempted=true;
                         phase="response";operation=op;submittedFromNav=navAtEval;
                         if(!op.equals("loginSend"))changed=true;
@@ -495,7 +499,7 @@ public final class AutomationActivity extends Activity {
     private void verified(){
         mark("done",current==3&&resumeAfterWan?"Retomada: WAN existente conferida. Nenhuma nova gravação.":"Parâmetros conferidos na leitura posterior.");
         switch(current){
-            case 3: if(deleteRequested&&!originalWan.isEmpty()){current=11;load("wanDeletePlan",path("wanDeletePlan"),"prepare");}
+            case 3: if(wanOnly){startSave();break;} if(deleteRequested&&!originalWan.isEmpty()){current=11;load("wanDeletePlan",path("wanDeletePlan"),"prepare");}
                 else{if(!deleteRequested){states[11]="cancelled";messages[11]=resumeAfterWan?"Retomada: nenhuma WAN será removida.":"Exclusão não autorizada.";}current=8;load("wifi",path("wifi"),"prepare");}break;
             case 11: current=8;load("wifi",path("wifi"),"prepare");break;
             case 4: current=5;load("security",path("security"),"prepare");break;
@@ -506,6 +510,7 @@ public final class AutomationActivity extends Activity {
             case 14: remoteConfirmed=true;startSave();break;
             case 15: firewallConfirmed=true;current=14;load("remoteAudit",path("remoteAudit"),"verify");break;
             case 13:
+                if(wanOnly){states[10]="done";messages[10]="Salvamento solicitado; WAN conferida após reconexão. Persistência após reset não testada.";complete("Atualização WAN concluída");return;}
                 if(preSaveReadback){
                     int[] coreSteps={3,6,4,5,8,9};
                     if(finalIndex<coreSteps.length){int i=coreSteps[finalIndex];states[i]="done";messages[i]="Retomada: valores existentes conferidos, sem nova gravação.";if(i==6){states[7]="done";messages[7]="Novo IP confirmado por sessão e leitura LAN.";}}
@@ -618,7 +623,7 @@ public final class AutomationActivity extends Activity {
         generation++;processing=false;handler.removeCallbacks(timeout);web.stopLoading();
         mark("running","Salvamento solicitado; resultado ainda não comprovado. Aguarde a ONT e reconecte ao Wi-Fi.");
         current=13;reconnectAutoNotBefore=android.os.SystemClock.elapsedRealtime()+10000;
-        offerReconnect(true,"Após reconectar à rede 5 GHz, faremos login e leitura final dos parâmetros.");
+        offerReconnect(!wanOnly,wanOnly?"Reconecte à mesma rede Wi-Fi para conferir a WAN.":"Após reconectar à rede 5 GHz, faremos login e leitura final dos parâmetros.");
     }
     private void complete(String message){
         finished=true;generation++;handler.removeCallbacks(timeout);waitingCaptcha=false;waitingReconnect=false;hideReconnect();

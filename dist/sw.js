@@ -1,6 +1,6 @@
 const PREFIX='onu-shell-'+encodeURIComponent(self.registration.scope)+'-';
-const CACHE=PREFIX+"e42618f3050b";
-const ASSETS=["./assets/index-DoASadx5.css","./assets/index-aCqm-_hO.js","./icons/icon-192.png","./icons/icon-512.png","./index.html","./manifest.webmanifest"];
+const CACHE=PREFIX+"d143631e8fa9";
+const ASSETS=["./assets/index-BOKudTF1.css","./assets/index-Cs6aFgvN.js","./icons/icon-192.png","./icons/icon-512.png","./index.html","./manifest.webmanifest"];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
