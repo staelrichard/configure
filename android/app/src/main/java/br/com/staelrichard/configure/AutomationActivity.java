@@ -213,7 +213,7 @@ public final class AutomationActivity extends Activity {
         }catch(Exception e){return false;}
     }
     private void show(){
-        title.setText("CONFIGURE 0.6.0 · "+(finished?"Execução encerrada":labels[current]));
+        title.setText("CONFIGURE 0.6.1 · "+(finished?"Execução encerrada":labels[current]));
         log.setText(liveLog.toString());logScroll.post(()->logScroll.fullScroll(android.view.View.FOCUS_DOWN));
     }
     private void mark(String state,String msg){
@@ -360,7 +360,7 @@ public final class AutomationActivity extends Activity {
         if(op.equals("loginPrepare"))d.put("autoCaptcha",!manualCaptchaOnly);
         if(op.equals("loginFill"))d.put("captchaCode",captchaCode);
         if(op.equals("password")||op.equals("latePassword")){d.put("adminPassword",job.getString("adminPassword"));d.put("newPassword",job.getString("newPassword"));if(op.equals("latePassword")){d.put("admin",job.getString("admin"));d.put("latePasswordAuthorized",deferredPassword&&!resumeAfterLogin&&!latePasswordAttempted);}}
-        if(op.startsWith("wan")){d.put("maxprintWan","unique-apply".equals(job.getJSONObject("modelUpdate").getString("wanPolicy")));d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan")||op.equals("wanUpdate"))d.put("pppoePassword",job.getString("pppoePassword"));if(op.startsWith("wanUpdate"))d.put("wanUpdateId",newWan);}
+        if(op.startsWith("wan")){String wanPolicy=job.getJSONObject("modelUpdate").getString("wanPolicy");d.put("maxprintWan",!"named-apply".equals(wanPolicy));d.put("voipInternet","voip-internet".equals(wanPolicy));d.put("vlan",job.getString("vlan"));d.put("pppoeUser",job.getString("pppoeUser"));d.put("wanBefore",wanBefore);d.put("wanSnapshotKnown",wanSnapshotKnown);d.put("resumeAfterWan",resumeAfterWan);d.put("wanTried",wanTried);if(op.equals("wan")||op.equals("wanUpdate"))d.put("pppoePassword",job.getString("pppoePassword"));if(op.startsWith("wanUpdate"))d.put("wanUpdateId",newWan);}
         if(op.equals("radioCheck"))d.put("band",radioIndex());
         if(op.startsWith("wifi")){d.put("maxprintWifi","global-selector-preserve".equals(job.getJSONObject("modelUpdate").getString("wifiPolicy")));d.put("band",radioIndex());d.put("ssid",job.getString("ssid"));}
         if(op.startsWith("security")){d.put("band",radioIndex());d.put("wifiPassword",job.getString("wifiPassword"));}

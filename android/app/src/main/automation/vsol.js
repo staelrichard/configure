@@ -297,9 +297,23 @@
     return [...e.options].filter(o=>!o.disabled&&o.value!=='new'&&o.value!==''&&/^[A-Za-z0-9_.-]{1,64}$/.test(o.value));
   }
   function displayInternet(o){return /internet/i.test(o.textContent||o.text||'')&&!/tr069|tr-069|voip|iptv|management|acs/i.test(o.textContent||o.text||'');}
+  // Resolve the combined service from the actual selectable label, not a guessed code.
+  function voiceServiceLabel(text){return /^voip[\s_+/-]+internet$/i.test(String(text||'').trim());}
+  function voiceServiceValue(f){
+    const e=one(f,'applicationtype');
+    if(e.tagName!=='SELECT'||!visible(e))throw Error('field_applicationtype');
+    const matches=[...e.options].filter(o=>!o.disabled&&voiceServiceLabel(o.textContent||o.text));
+    if(matches.length!==1||!matches[0].value||[...e.options].filter(o=>o.value===matches[0].value).length!==1)throw Error('option_voip_internet');
+    return matches[0].value;
+  }
+  function matchesVoiceService(f){return read(f,'applicationtype')===voiceServiceValue(f);}
+  function displayVoiceInternet(o){
+    const label=String(o.textContent||o.text||'');
+    return /(?:^|[^a-z0-9])voip[\s_+/-]+internet(?:$|[^a-z0-9])/i.test(label)&&!/tr069|tr-069|iptv|management|acs/i.test(label);
+  }
   function selectedWanMatches(f,data,options){
     const selected=read(f,'lkname');
-    return selected!=='new'&&options.some(o=>o.value===selected&&(!data.maxprintWan||displayInternet(o)))&&read(f,'pppUsername')===data.pppoeUser&&read(f,'vid')===data.vlan&&all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
+    return selected!=='new'&&options.some(o=>o.value===selected&&(data.voipInternet?displayVoiceInternet(o):!data.maxprintWan||displayInternet(o)))&&(!data.voipInternet||matchesVoiceService(f))&&read(f,'pppUsername')===data.pppoeUser&&read(f,'vid')===data.vlan&&all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
   }
   function inspect(){
     const keys=Object.keys(endpoints).concat('save'), parts=[];
@@ -350,10 +364,10 @@
     }
     if(step==='wanSnapshot'){
       const f=form('wan'),o=wanOptions(f);
-      return {code:o.length===1&&displayInternet(o[0])?'wan_candidate':'wan_candidate_unknown',candidate:o.length===1&&displayInternet(o[0])?o[0].value:'',options:o.map(e=>e.value).slice(0,32)};
+      return {code:!data.voipInternet&&o.length===1&&displayInternet(o[0])?'wan_candidate':'wan_candidate_unknown',candidate:!data.voipInternet&&o.length===1&&displayInternet(o[0])?o[0].value:'',options:o.map(e=>e.value).slice(0,32)};
     }
     if(step==='wanDelete'||step==='wanDeleteVerify'){
-      if(data.resumeAfterWan===true)return result('wan_candidate_unknown');
+      if(data.resumeAfterWan===true||data.voipInternet===true)return result('wan_candidate_unknown');
       const f=form('wan'),opts=wanOptions(f);
       const original=opts.find(o=>o.value===data.originalWan);
       const others=opts.filter(o=>o.value!==data.originalWan);
@@ -364,6 +378,7 @@
       return send(f,'wanDelete');
     }
     if(step==='wanDeletePlan'){
+      if(data.voipInternet===true)return result('wan_candidate_unknown');
       const f=form('wan'),opts=wanOptions(f),old=opts.find(o=>o.value===data.originalWan),others=opts.filter(o=>o.value!==data.originalWan);
       if(!old||!displayInternet(old)||others.length!==1||!displayInternet(others[0]))return result('wan_candidate_unknown');
       return {code:'wan_delete_ready',candidate:others[0].value};
@@ -417,7 +432,7 @@
       return send(f,'password');
     }
     if(step==='wanUpdate'||step==='wanUpdateVerify'){
-      const f=form('wan'),options=wanOptions(f),internet=options.filter(displayInternet);
+      const f=form('wan'),options=wanOptions(f),internet=options.filter(data.voipInternet?displayVoiceInternet:displayInternet);
       const candidate=step==='wanUpdateVerify'?internet.find(o=>o.value===data.wanUpdateId):internet.length===1?internet[0]:null;
       if(!candidate||internet.length!==1)return result('wan_candidate_unknown');
       if(read(f,'lkname')!==candidate.value){
@@ -427,35 +442,39 @@
       const pppoe=all(f,'ipmode').some(e=>e.value==='2'&&(e.type!=='radio'||e.checked));
       const vlan=one(f,'vlan');
       if(!pppoe||vlan.disabled||(vlan.type==='checkbox'?!vlan.checked:!/^on$/i.test(vlan.value)))return result('wan_readback');
+      if(data.voipInternet&&!matchesVoiceService(f))return result('unknown_wan_service');
       if(step==='wanUpdateVerify')return result(selectedWanMatches(f,data,options)?'verified':'unknown_wan');
       // Only edit existing Internet PPPoE. No replacement of bindings or defaults.
       one(f,'action');one(f,'encodePppUserName');one(f,'encodePppPassword');
       wanButton(f,data.maxprintWan===true);
       set(f,'vid',data.vlan,true);set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
       const expected={lkname:candidate.value,vid:data.vlan,ipmode:'2',vlan:'on'};
+      if(data.voipInternet)expected.applicationtype=voiceServiceValue(f);
       if(!same(f,'lkname',candidate.value)||!same(f,'vid',data.vlan))throw Error('wan_readback');
       return {...sendWan(f,expected,data.maxprintWan===true),candidate:candidate.value};
     }
     if(step==='wan'){
       if(data.resumeAfterWan===true)return result('wan_already_matches');
       const f=form('wan');one(f,'encodePppUserName');one(f,'encodePppPassword');
-      if(typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
+      if(!data.voipInternet&&typeof document.querySelectorAll==='function'&&wanRow(data))throw Error('wan_already_matches');
       if(data.maxprintWan===true&&one(f,'lkname').tagName==='SELECT'&&selectedWanMatches(f,data,wanOptions(f)))throw Error('wan_already_matches');
       one(f,'action');
       // action, itfGroup and encoded credentials are maintained by the original handler.
       if(all(f,'applyWan').length>1)throw Error('button_wan');
       // Creation only. No deletion, no guessing encoded credentials.
       const expected={lkname:'new',lkmode:'1',IpProtocolType:'3',ipmode:'2',napt:'on',vlan:'on',vid:data.vlan,vprio:'0',mtu:'1492',pppCtype:'0',applicationtype:'1',AddrMode:'16',iapd:'ON',iana:'ON'};
+      if(data.voipInternet)delete expected.applicationtype;
       for(const [n,v] of Object.entries(expected)){
         const e=all(f,n);if(e.length===1&&e[0].type==='hidden'&&e[0].value!==v)throw Error('hidden_'+n);set(f,n,v);
       }
+      if(data.voipInternet){expected.applicationtype=voiceServiceValue(f);set(f,'applicationtype',expected.applicationtype,true);if(!matchesVoiceService(f))throw Error('unknown_wan_service');}
       set(f,'pppUsername',data.pppoeUser,true);set(f,'pppPassword',data.pppoePassword,true);
       if(!same(f,'lkname','new')||!same(f,'vid',data.vlan))throw Error('wan_readback');
       return sendWan(f,expected,data.maxprintWan===true);
     }
     if(step==='wanVerify'){
       // Require a displayed row with user, exact VLAN and PPPoE. Never accept a redirect alone.
-      if(typeof document.querySelectorAll==='function'&&wanRow(data))return result('verified');
+      if(!data.voipInternet&&typeof document.querySelectorAll==='function'&&wanRow(data))return result('verified');
       const f=form('wan'), options=wanOptions(f), selected=read(f,'lkname');
       if(selectedWanMatches(f,data,options))return result('verified');
       if(data.resumeAfterWan===true){

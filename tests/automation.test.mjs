@@ -426,3 +426,33 @@ test('WAN-only selects existing WAN for read first, without submitting or creati
  assert.equal(f.run('wanUpdate',{...maxWanData,maxprintWan:false}),'wan_selected')
  assert.equal(f.commits(),0);assert.equal(f.clicks(),0)
 })
+
+function voiceFixture(edit=false){
+ const f=edit?editWanFixture(true):maxWanFixture('Aplicar','');
+ const mode=f.list.find(e=>e.name==='applicationtype')
+ mode.tagName='SELECT';mode.options=[{value:'1',text:'INTERNET'},{value:'37',text:'VOIP_INTERNET'},{value:'2',text:'TR069'}]
+ if(edit){mode.value='37';f.list.find(e=>e.name==='lkname').options[1].text='2_VOIP_INTERNET_R_VID_100'}
+ return f
+}
+const voiceData={...maxWanData,voipInternet:true}
+test('323H selects VOIP_INTERNET by actual option label rather than hard-coded value',()=>{
+ const f=voiceFixture()
+ assert.equal(f.run('wan',voiceData),'submitted')
+ assert.equal(f.list.find(e=>e.name==='applicationtype').value,'37')
+ assert.equal(f.commits(),1)
+ for(const options of [[{value:'1',text:'INTERNET'}],[{value:'3',text:'VOIP_INTERNET'},{value:'4',text:'VOIP_INTERNET'}]]){
+  const g=voiceFixture();g.list.find(e=>e.name==='applicationtype').options=options
+  assert.equal(g.run('wan',voiceData),'option_voip_internet');assert.equal(g.commits(),0);assert.equal(g.clicks(),0)
+ }
+})
+test('323H WAN-only preserves VOIP_INTERNET and refuses plain INTERNET or ambiguous service',()=>{
+ const f=voiceFixture(true)
+ const r=f.runResult('wanUpdate',voiceData)
+ assert.equal(r.code,'submitted');assert.equal(f.commits(),1)
+ assert.equal(f.run('wanUpdateVerify',{...voiceData,wanUpdateId:r.candidate}),'verified')
+ f.list.find(e=>e.name==='applicationtype').value='1'
+ assert.equal(f.run('wanUpdateVerify',{...voiceData,wanUpdateId:r.candidate}),'unknown_wan_service')
+ const g=editWanFixture(true);assert.equal(g.run('wanUpdate',voiceData),'wan_candidate_unknown');assert.equal(g.commits(),0)
+ assert.equal(f.run('wanDeletePlan',voiceData),'wan_candidate_unknown')
+ assert.equal(f.run('wanDelete',voiceData),'wan_candidate_unknown')
+})

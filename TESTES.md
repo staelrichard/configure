@@ -1,3 +1,9 @@
+# CONFIGURE 0.6.1-lab — resultados
+- Base 0.6.0 com serviço VOIP_INTERNET exclusivo da 323H, por rótulo real do seletor. Revisão JSON 2 com política de canal preservado. Nenhuma remoção automática de WAN neste modelo.
+- TypeScript/Vite/assets e 60 testes simulados passaram, incluindo seleção sem valor numérico fixo, ausência/ambiguidade, edição e leitura do serviço.
+- Compilação Android e teste físico pendentes. Sem teste de SIP, sem confirmação de que os nomes internos dos controles são idênticos em todos os firmwares.
+- Mesma chave, applicationId e secrets; versionCode incrementado para 21.
+
 # CONFIGURE 0.6.0-lab — resultados
 - VSOL 2802 (0.5.0) e MAXPRINT (0.5.6) validadas pelo técnico; 323H pendente.
 - TypeScript, Vite, assets Android e 58 testes de estrutura/fixtures passaram: modos WAN-only, edição existente e leitura, seleção ambígua, revisão de perfil, rollback, ponte nativa para seleção de arquivo, regras de escopo.

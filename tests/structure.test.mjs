@@ -57,7 +57,7 @@ test('Handshake de versão Android é partilhado e recusa APK antigo',async()=>{
  globalThis.window={}
  const n=await load('src/services/native.ts')
  let calls=0
- window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.6.0-lab',automation:true,transport:'web-message'})}))}}
+ window.ConfigureNative={onmessage:null,postMessage(raw){calls++;const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.6.1-lab',automation:true,transport:'web-message'})}))}}
  const [a,b]=await Promise.all([n.getNativeInfo(0),n.getNativeInfo(0)])
  assert.equal(calls,1);assert.equal(a.available,true);assert.deepEqual(a,b)
  window.ConfigureNative.postMessage=function(raw){const r=JSON.parse(raw);queueMicrotask(()=>this.onmessage({data:JSON.stringify({id:r.id,kind:'hello',version:'0.3.0-lab',automation:true})}))}
@@ -209,7 +209,7 @@ test('Model updates validate exact schema, revisions and independent local stora
  const map=new Map();globalThis.localStorage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}
  try{
   const original=p.getModelUpdate('vsol-2802')
-  const update={schema:1,model:'vsol-323h',revision:2,wifiPolicy:'global-selector-preserve',wanPolicy:'named-apply'}
+  const update={schema:1,model:'vsol-323h',revision:2,wifiPolicy:'global-selector-preserve',wanPolicy:'voip-internet'}
   assert.deepEqual(p.importModelUpdate(JSON.stringify(update)),update)
   assert.deepEqual(p.getModelUpdate('vsol-323h'),update)
   assert.deepEqual(p.getModelUpdate('vsol-2802'),original)

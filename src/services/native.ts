@@ -54,16 +54,16 @@ async function readNativeInfo(waitMs:number):Promise<NativeInfo>{
  const deadline=Date.now()+waitMs
  while(!isNative()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100))
  const bridge=window.ConfigureNative
- if(!bridge||!isNative())return {available:false,reason:location.hostname==='appassets.androidplatform.net'?'Ponte nativa não carregada. Feche o CONFIGURE e abra novamente.':'Interface web/PWA. Instale e abra o APK 0.6.0.'}
+ if(!bridge||!isNative())return {available:false,reason:location.hostname==='appassets.androidplatform.net'?'Ponte nativa não carregada. Feche o CONFIGURE e abra novamente.':'Interface web/PWA. Instale e abra o APK 0.6.1.'}
  if(bridge.onmessage)return {available:false,reason:'Ponte ocupada. Aguarde a operação em andamento.'}
  const id=crypto.randomUUID()
  return new Promise(resolve=>{
   const clean=()=>{clearTimeout(timer);bridge.onmessage=null}
-  const timer=setTimeout(()=>{clean();resolve({available:false,reason:'A ponte não respondeu à verificação de versão; confira se instalou o APK 0.6.0.'})},3000)
+  const timer=setTimeout(()=>{clean();resolve({available:false,reason:'A ponte não respondeu à verificação de versão; confira se instalou o APK 0.6.1.'})},3000)
   bridge.onmessage=e=>{
    try{const r=JSON.parse(e.data);if(r.id!==id)return;clean();
-    if(r.kind==='hello'&&r.version==='0.6.0-lab'&&r.automation===true)resolve({available:true,version:r.version,transport:r.transport==='legacy-local'?'Compatibilidade local':'Android',profileSaved:r.profileSaved===true,savedProfiles:Array.isArray(r.savedProfiles)?r.savedProfiles.filter((k:unknown)=>typeof k==='string'):(r.profileSaved===true?['vsol-2802']:[])})
-    else resolve({available:false,version:typeof r.version==='string'?r.version:undefined,reason:'A versão nativa não corresponde à interface 0.6.0.'})
+    if(r.kind==='hello'&&r.version==='0.6.1-lab'&&r.automation===true)resolve({available:true,version:r.version,transport:r.transport==='legacy-local'?'Compatibilidade local':'Android',profileSaved:r.profileSaved===true,savedProfiles:Array.isArray(r.savedProfiles)?r.savedProfiles.filter((k:unknown)=>typeof k==='string'):(r.profileSaved===true?['vsol-2802']:[])})
+    else resolve({available:false,version:typeof r.version==='string'?r.version:undefined,reason:'A versão nativa não corresponde à interface 0.6.1.'})
    }catch{clean();resolve({available:false,reason:'Resposta da ponte inválida.'})}
   }
   try{bridge.postMessage(JSON.stringify({id,type:'hello',ip:'192.168.1.1'}))}catch{clean();resolve({available:false,reason:'Falha na comunicação Android.'})}
