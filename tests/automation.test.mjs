@@ -483,3 +483,34 @@ test('323H accepts VOICE name after new WAN snapshot, rejects ambiguous or TR069
  assert.equal(f.run('wanVerify',data),'wan_candidate_unknown')
  assert.equal(f.commits(),0)
 })
+
+function wifi323Fixture(idx='0',hidden='13'){
+ const f=maxWifiFixture(idx);f.list.push({name:'regDomain',type:'hidden',value:hidden})
+ return f
+}
+test('323H accepts visible Global with firmware-specific hidden value while preserving both, channel and DFS',()=>{
+ for(const idx of ['0','1']){
+  const f=wifi323Fixture(idx),data={band:idx,ssid:'Rede',maxprintWifi:true,vsol323Wifi:true}
+  assert.equal(f.run('wifi',data),'submitted');assert.equal(f.run('wifiVerify',data),'verified')
+  assert.equal(f.list.find(e=>e.name==='regDomain').value,'13')
+  assert.equal(f.list.find(e=>e.name==='regdomain_demo').value,'firmware-global')
+  assert.equal(f.list.find(e=>e.name==='chan').value,'0')
+  assert.equal(f.list.find(e=>e.name==='dfs_enable').value,'0')
+ }
+ const m=wifi323Fixture();assert.equal(m.run('wifi',{band:'0',ssid:'Rede',maxprintWifi:true}),'regulatory_domain')
+ assert.equal(m.clicks(),0)
+})
+test('323H rejects missing, ambiguous or non-Global region; stops on domain/channel/DFS mutation',()=>{
+ const data={band:'0',ssid:'Rede',maxprintWifi:true,vsol323Wifi:true}
+ for(const [mutate,expected] of [
+  [f=>f.list.find(e=>e.name==='regDomain').value='', 'regulatory_domain_hidden'],
+  [f=>f.list.push({name:'regDomain',type:'hidden',value:'13'}),'regulatory_domain_hidden'],
+  [f=>f.list.find(e=>e.name==='regdomain_demo').options[0].text='Brazil','regulatory_domain_label']
+ ]){
+  const f=wifi323Fixture();mutate(f);assert.equal(f.run('wifi',data),expected);assert.equal(f.clicks(),0)
+ }
+ for(const [field,value,expected] of [['regDomain','14','regulatory_domain_changed'],['chan','6','wifi_channel_changed'],['dfs_enable','1','wifi_channel_changed']]){
+  const f=wifi323Fixture();f.list.find(e=>e.name==='ssid').dispatchEvent=()=>{f.list.find(e=>e.name===field).value=value}
+  assert.equal(f.run('wifi',data),expected);assert.equal(f.clicks(),0)
+ }
+})

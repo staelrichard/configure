@@ -235,6 +235,17 @@
   // MAXPRINT presents a visible region selector instead of VSOL's regDomain.
   // Recognize the technician-observed Global label without guessing its value,
   // modifying the domain, or forcing a channel/DFS policy from another model.
+  // HG323DAC reports both a visible Global selector and a hidden firmware
+  // value. Never infer the hidden numeric mapping from the displayed label.
+  // Require the observed label and preserve both controls exactly.
+  function wifiDomain323(f){
+    const actual=all(f,'regDomain'), demo=all(f,'regdomain_demo');
+    if(actual.length!==1||actual[0].type!=='hidden'||!/^\d{1,3}$/.test(actual[0].value))throw Error('regulatory_domain_hidden');
+    if(demo.length!==1||demo[0].tagName!=='SELECT'||!demo[0].options||!demo[0].getClientRects().length||getComputedStyle(demo[0]).visibility==='hidden')throw Error('regulatory_domain_selector');
+    const e=demo[0], selected=[...e.options].filter(o=>o.value===e.value);
+    if(selected.length!==1||!/^\s*(?:\(14\)\s*)?global\s*$/i.test(selected[0].textContent||selected[0].text||''))throw Error('regulatory_domain_label');
+    return JSON.stringify([actual[0].value,e.value]);
+  }
   function wifiDomain(f,maxprint){
     if(!maxprint){
       if(!same(f,'regDomain','14'))throw Error('regulatory_domain');
@@ -523,7 +534,9 @@
       // MAXPRINT keeps the firmware's existing channel and DFS policy.
       // The VSOL preset remains unchanged.
       const maxprint=data.maxprintWifi===true;
-      const domain=wifiDomain(f,maxprint);
+      const voiceWifi=data.vsol323Wifi===true&&maxprint;
+      const domain=voiceWifi?wifiDomain323(f):wifiDomain(f,maxprint);
+      const initialDfs=voiceWifi?all(f,'dfs_enable').map(e=>e.value):null;
       const currentChannel=maxprint?read(f,'chan'):null;
       if(maxprint){
         if(!currentChannel)throw Error('field_chan');
@@ -532,7 +545,10 @@
       if(step==='wifiVerify')return result(Object.entries(settings).every(([n,v])=>same(f,n,v))?'verified':'unknown_wifi');
       button(f,'wifi');for(const [n,v] of Object.entries(settings))set(f,n,v);
       const prepared=checkRadio(f,idx,true);if(prepared)return result(prepared);
-      if(maxprint&&(wifiDomain(f,true)!==domain||read(f,'chan')!==currentChannel))throw Error('regulatory_domain');
+      if(voiceWifi){
+        if(wifiDomain323(f)!==domain)throw Error('regulatory_domain_changed');
+        if(read(f,'chan')!==currentChannel||JSON.stringify(all(f,'dfs_enable').map(e=>e.value))!==JSON.stringify(initialDfs))throw Error('wifi_channel_changed');
+      }else if(maxprint&&(wifiDomain(f,true)!==domain||read(f,'chan')!==currentChannel))throw Error('regulatory_domain');
       return send(f,'wifi');
     }
     if(step==='security'||step==='securityVerify'){
@@ -553,5 +569,5 @@
       button(f,'lan');for(const [n,v] of Object.entries(settings))set(f,n,v);return send(f,'lan');
     }
     return result('invalid_step');
-  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','wan_readback','premature_submit','wan_candidate_unknown','remote_controls','wan_already_matches','wan_voice_exists','unknown_wan_service'].includes(m)?m:'dom_error');}finally{restore();}
+  }catch(e){const m=String(e.message||'');return result(/^(field_|option_|value_|inactive_|hidden_|form_|button_)[a-zA-Z0-9_]{1,42}$/.test(m)||['token','band_selection','regulatory_domain','regulatory_domain_hidden','regulatory_domain_selector','regulatory_domain_label','regulatory_domain_changed','wifi_channel_changed','wan_readback','premature_submit','wan_candidate_unknown','remote_controls','wan_already_matches','wan_voice_exists','unknown_wan_service'].includes(m)?m:'dom_error');}finally{restore();}
 })(STEP_ARG, DATA_ARG)

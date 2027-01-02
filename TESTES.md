@@ -1,3 +1,8 @@
+# CONFIGURE 0.6.3-lab — resultados
+- 0.6.2 retomou WAN corretamente no equipamento físico, mas WLAN 5 GHz falhou em regulatory_domain.
+- TypeScript/Vite/assets e 64 testes simulados passaram. Testes WLAN 323H incluem valor interno hipotético diferente de 14, seletor Global, preservação de valores, canal e DFS, rejeição de formulário ambíguo e alteração durante preparação, isolamento de MAXPRINT.
+- Workflow inclui auditoria SHA-256, ainda não executada no GitHub; APK e teste de WLAN físico pendentes. JSON r2 preservado, versionCode 23.
+
 # CONFIGURE 0.6.2-lab — resultados
 - Evidência física 0.6.1: WAN criada, com serviço VOIP_INTERNET e nome VOICE_INTERNET; erro ocorreu somente na confirmação. TR069 preservada.
 - Vite/TypeScript e 62 testes simulados passaram. Inclui seleção de WAN pela nomenclatura observada, verificação do serviço real, bloqueio de criação duplicada, rejeição de candidatos ambíguos e TR069 combinado.

@@ -23,3 +23,6 @@ O APK anterior era assinado com a chave debug temporária de cada runner. Androi
 5. Actions → CONFIGURE Android (bancada) → artefato CONFIGURE-Android-bancada → app-debug.apk.
 6. Instale a primeira versão assinada. Se Android informar conflito com versão antiga, não há migração automática da chave antiga: registre o que precisar antes de desinstalar.
 7. As próximas versões devem manter a mesma chave e incrementar versionCode. O APK ainda é debug para testes; versão final de distribuição precisa revisão de segurança e build release com a mesma chave.
+
+## Verificação incorporada à versão 0.6.3
+Atualize também o arquivo oculto .github/workflows/android.yml. A etapa Verificar assinatura do APK imprime somente SHA-256 do certificado público e interrompe se o APK não corresponder à chave dos Secrets. Compare a impressão com o certificado da chave privada local (keytool -list -v -keystore ~/.configure-signing/configure-signing.p12 -alias configure) e com o APK anteriormente instalado (apksigner verify --print-certs APK). Não compartilhe senhas ou chave. A confirmação do build novo não comprova compatibilidade com APK antigo de assinatura diferente.
